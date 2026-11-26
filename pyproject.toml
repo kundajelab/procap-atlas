@@ -11,7 +11,9 @@ dependencies = [
     "bpnet-lite>=1.0.0",
     # finemo's pyBigWig dependency ships Linux-only wheels and fails to build
     # cleanly from sdist on macOS; Fi-NeMo hit calling is a Sherlock/Linux step.
-    "finemo; sys_platform == 'linux'",
+    # Pinned to the unreleased next-version branch: PyPI 0.41 checks
+    # convergence at the wrong coefficients (see src/bpnet/README.md).
+    "finemo @ git+https://github.com/kundajelab/Fi-NeMo.git@457a71f10b54f04ef8f333eb1ad92a931bf76871 ; sys_platform == 'linux'",
     "joblib",
     "jupyter-client",
     "leidenalg==0.10.2",

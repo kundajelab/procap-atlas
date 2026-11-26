@@ -196,6 +196,17 @@ def main():
         ),
     )
     parser.add_argument(
+        "--modisco-region-width",
+        type=int,
+        default=1000,
+        help=(
+            "window TF-MoDISco took seqlets from; must match modisco/launch.py's "
+            "-w/--window (default: 1000, its default). finemo report places "
+            "seqlets and counts num_hits_restricted using this width, and its "
+            "own default of 400 shifts every seqlet by (1000 - 400) / 2 = 300 bp"
+        ),
+    )
+    parser.add_argument(
         "--cwm-similarity-threshold",
         type=float,
         default=0.8,
@@ -211,6 +222,16 @@ def main():
             "dropping them wholesale; motifs below 0.8 are still dropped)"
         ),
     )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "must match call_hits_bpnet.py's --output-tag, if any -- resolves "
+            "that run's tagged hits directory (a tag may include a "
+            "lambda_{value} subdirectory, e.g. TAG/lambda_0.8)"
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -218,6 +239,8 @@ def main():
     suffix = trim_suffix(
         args.cwm_trim_threshold, args.cwm_trim_thresholds, args.cwm_trim_coords
     )
+    if args.output_tag:
+        suffix += f"_{args.output_tag}"
     # regions.npz is trim-independent and lives in the plain
     # {model_dir_name}_{head}/ cache dir; hits themselves live in that dir's
     # trim-suffixed subdirectory (see call_hits_bpnet.py).
@@ -303,6 +326,8 @@ def main():
                 str(report_dir),
                 "-t",
                 str(args.cwm_trim_threshold),
+                "-W",
+                str(args.modisco_region_width),
                 "-n",
             ],
             args.verbose,

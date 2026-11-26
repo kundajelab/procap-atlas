@@ -631,11 +631,22 @@ def main():
             "reliable histogram)"
         ),
     )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "must match call_hits_bpnet.py's --output-tag, if any -- resolves "
+            "that run's tagged hits directory (a tag may include a "
+            "lambda_{value} subdirectory, e.g. TAG/lambda_0.8)"
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
     exp_dir, hits_dir, _, _ = resolve_experiment_paths(
-        args.experiment, args.head, args.min_trim_len, args.model_dir
+        args.experiment, args.head, args.min_trim_len, args.model_dir,
+        args.output_tag,
     )
 
     hits_path = resolve_hits_path(
@@ -878,6 +889,8 @@ def main():
         # its real-data validation (K562/neuron, both recovering exactly
         # their 3 hand-confirmed motifs).
         if args.seqlet_background_excess_only:
+            if args.output_tag:
+                sys.exit("Error: --seqlet-background-excess-only doesn't support --output-tag yet")
             excess_kwargs = {}
             if args.seqlet_background_min_gap_ratio is not None:
                 excess_kwargs["min_gap_ratio"] = args.seqlet_background_min_gap_ratio

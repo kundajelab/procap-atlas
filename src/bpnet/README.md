@@ -1144,7 +1144,22 @@ default; `--global-lambda 0.7`; `--cwm-trim-threshold 0.3`; `--batch-size 2000`)
 all follow [Kelly Cochran's ProCapNet
 run_finemo.py](https://github.com/kellycochran/procapnet_allscripts/blob/main/GENCODE/src/attributions_genomewide/run_finemo.py),
 since the default motif source is now the same per-experiment scale her run
-used. If you override `--modisco-h5` to point at the atlas-wide
+used. `finemo` is pinned to commit `457a71f` of Fi-NeMo's unreleased
+`next-version` branch, not PyPI 0.41. 0.41 computes the duality gap at the
+pre-step momentum point rather than the coefficients it saves, so a region
+can be marked converged at a point it never returns. It also restarts a
+region only once its gap overflows to inf/NaN, and normalizes CWMs before
+trimming (which skews `hit_similarity` and per-motif lambda). The pinned
+commit fixes these, tightens the default `--convergence-tol` from 5e-4 to
+5e-5, and adds per-region restart/step-reduction/post-filter counts to
+`peaks_qc.tsv`. Hits called with 0.41 (`parameters.json` shows
+`convergence_tol` 0.0005) predate these fixes. `call_hits_bpnet.py` passes
+Fi-NeMo's `--no-tf32` unless `--allow-tf32` is given, so results don't
+depend on the GPU type. `--lambda-grid 0.9 0.8 0.7` solves several lambdas in
+one warm-started run, each written to a `lambda_{value}/` subdirectory, and
+`--output-tag TAG` writes call-hits output to `..._TAG/` beside existing hits
+(`filter_repeat_density.py`, `filter_low_confidence_hits.py`, `report_bpnet.py`, `launch_post_hoc_pipeline.py`, `link_hits_to_compendium.py` and `launch_link.py` take the same `--output-tag`). If you override
+`--modisco-h5` to point at the atlas-wide
 MotifCompendium compendium instead, lower `--batch-size` a lot (e.g. `16`) —
 that much larger motif set makes GPU memory per batch far higher, and
 2000/500/64 all reliably OOM'd on a 44GB GPU against it.
@@ -1401,7 +1416,12 @@ always available — and drops hits for any motif at or below
 `--cwm-similarity-threshold` (default 0.8, not HDMA's 0.9 -- see above:
 K562 ENCSR220XSM's TATA box and other core-promoter motifs plateau around
 0.85-0.9 even after `hit_seqlet_confidence`, so 0.9 would drop them
-wholesale despite the substantial improvement):
+wholesale despite the substantial improvement). It passes
+`--modisco-region-width` (default 1000, `modisco/launch.py`'s `-w`) to
+`finemo report -W`. Reports made before this fix used Fi-NeMo's default of
+400, so their `seqlets.tsv` places every seqlet 300 bp too far right and
+`num_hits_restricted` counts only the central 400 bp; `cwm_similarity` is
+unaffected:
 
 ```bash
 python src/bpnet/hitcall/report_bpnet.py -e ENCSR882DWM
@@ -1551,6 +1571,33 @@ whenever new experiments are added) and `call_hits_bpnet.py` to have been run
 for this experiment/head with the default per-experiment motif source, not
 `--modisco-h5` pointed at the compendium. No GPU needed, so `launch_link.py`
 runs as its own cheap CPU-only SLURM job.
+
+To label hits with the cleaned ENCODE MotifCompendium v30 instead (built by
+cmyun from these same `modisco/bpnet/*.modisco.h5` files), pass its mapping
+and a separate output name so `hits_linked.tsv` isn't overwritten:
+
+```bash
+python src/bpnet/hitcall/link_hits_to_compendium.py -e ENCSR220XSM --min-trim-len 6 \
+    --compendium-dir motifcompendium/encode_v30_procap --out-name hits_linked_encode_v30.tsv
+
+python src/bpnet/hitcall/launch_link.py --min-trim-len 6 --head profile --head count \
+    --compendium-dir motifcompendium/encode_v30_procap --out-name hits_linked_encode_v30.tsv
+```
+
+`launch_link.py` skips experiments whose `--out-name` file already exists,
+and also takes `-e/--experiment` (repeatable) and `--output-tag`.
+
+`motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
+is built from that compendium's `combined/metadata/motifcompendium_modelcluster_motif_index.tsv`,
+keeping only constituents of the 230 clusters in its filtered compendium (see
+`SOURCE.txt` there). Any `compendium_*` columns in a mapping TSV
+(`compendium_MCID`, `compendium_label`, `compendium_label_confidence`,
+`compendium_label_core`, `compendium_label_flank`) are carried into the
+linked hits. Hits from patterns its cleaning removed stay unmapped: about 7%
+of count-head and 14% of profile-head final hits atlas-wide. Some of its
+labels name core-promoter elements after the nearest TF match (e.g.
+`ProCap_NACC2_0` and `ProCap_PRDM14_0` are Inr variants, `ProCap_CPEB1_*`
+contain TATA). `--output-tag` links a tagged `call_hits_bpnet.py` run.
 
 ### Consolidated QC
 

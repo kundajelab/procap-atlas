@@ -210,6 +210,25 @@ def main():
             "directory rather than the plain {model_dir_name}_{head}/ one."
         ),
     )
+    parser.add_argument(
+        "-e",
+        "--experiment",
+        type=str,
+        action="append",
+        default=None,
+        metavar="ID",
+        help="only these experiment(s); repeatable (default: every experiment in the config)",
+    )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "must match call_hits_bpnet.py's --output-tag, if any -- runs the "
+            "pipeline on that run's tagged hits directory (e.g. TAG or "
+            "TAG/lambda_0.8 for a --lambda-grid run)"
+        ),
+    )
     args = parser.parse_args()
 
     heads = args.head if args.head is not None else ["profile"]
@@ -217,6 +236,11 @@ def main():
     with open(CONFIG_PATH) as f:
         config = yaml.safe_load(f)
     experiments = list(config["experiments"].keys())
+    if args.experiment:
+        unknown = sorted(set(args.experiment) - set(experiments))
+        if unknown:
+            sys.exit(f"Error: not in config: {', '.join(unknown)}")
+        experiments = [e for e in experiments if e in args.experiment]
 
     read_counts_df = pd.read_csv(
         N_READS_PATH, sep="\t", usecols=["experiment", "total_reads"]
@@ -238,7 +262,7 @@ def main():
 
         for head in heads:
             _, hits_dir, cwm_trim_coords, suffix = resolve_experiment_paths(
-                exp_id, head, args.min_trim_len
+                exp_id, head, args.min_trim_len, output_tag=args.output_tag
             )
 
             hits_unique = hits_dir / "hits_unique.tsv"
@@ -266,9 +290,10 @@ def main():
                 skipped_done += 1
                 continue
 
-            job_name = f"bpnet_hitcall_post_hoc_pipeline_{exp_id}_{head}{suffix}"
+            job_name = f"bpnet_hitcall_post_hoc_pipeline_{exp_id}_{head}{suffix}".replace("/", "_")
             run_prefix = f"uv run --project {REPO_ROOT} --extra sherlock --frozen python"
             min_trim_flag = f" --min-trim-len {args.min_trim_len}" if args.min_trim_len is not None else ""
+            tag_flag = f" --output-tag {args.output_tag}" if args.output_tag else ""
             cwm_trim_coords_flag = f" --cwm-trim-coords {cwm_trim_coords}" if cwm_trim_coords is not None else ""
 
             # regions.npz is trim-independent, so no min_trim_flag here.
@@ -277,11 +302,11 @@ def main():
             )
             repeat_density_cmd = (
                 f"{run_prefix} {REPEAT_DENSITY_SCRIPT} -e {exp_id} --head {head} -v"
-                f"{min_trim_flag} {args.repeat_density_args}"
+                f"{min_trim_flag}{tag_flag} {args.repeat_density_args}"
             )
             report_cmd = (
                 f"{run_prefix} {REPORT_SCRIPT} -e {exp_id} --head {head} -v"
-                f"{cwm_trim_coords_flag} {args.report_args}"
+                f"{cwm_trim_coords_flag}{tag_flag} {args.report_args}"
             )
             # Always applied for profile head, independent of --low-confidence-args
             # (whether default or overridden) -- see CA_INR_COMPENDIUM_ARGS above.
@@ -290,7 +315,7 @@ def main():
                 low_confidence_extra_args += " " + CA_INR_COMPENDIUM_ARGS
             low_confidence_cmd = (
                 f"{run_prefix} {LOW_CONFIDENCE_SCRIPT} -e {exp_id} --head {head} -v"
-                f"{min_trim_flag} {low_confidence_extra_args}"
+                f"{min_trim_flag}{tag_flag} {low_confidence_extra_args}"
             )
 
             sbatch_script = textwrap.dedent(f"""\

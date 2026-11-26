@@ -126,11 +126,22 @@ def main():
         metavar="BP",
         help="span (bp) hit density is evaluated over (default: 80)",
     )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "must match call_hits_bpnet.py's --output-tag, if any -- resolves "
+            "that run's tagged hits directory (a tag may include a "
+            "lambda_{value} subdirectory, e.g. TAG/lambda_0.8)"
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
     _, hits_dir, _, _ = resolve_experiment_paths(
-        args.experiment, args.head, args.min_trim_len, args.model_dir
+        args.experiment, args.head, args.min_trim_len, args.model_dir,
+        args.output_tag,
     )
 
     hits_path = hits_dir / "hits_unique.tsv"
