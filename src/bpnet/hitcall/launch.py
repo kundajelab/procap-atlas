@@ -8,7 +8,8 @@ call_hits_bpnet.py's default). Run link_hits_to_compendium.py afterward to
 relabel each experiment's hits with the atlas-wide MotifCompendium cluster
 ID they belong to.
 
-Jobs are skipped if the output hits.tsv already exists or if the required
+Jobs are skipped if call-hits output (hits.tsv or hits_unique.tsv, plain or
+.gz -- finished directories may only keep hits_unique.tsv.gz) already exists or if the required
 OHE/attribution/per-experiment MoDISco files are missing (run
 attribute/launch.py and modisco/launch.py first). If --min-trim-len is set,
 jobs are also skipped when the corresponding compute_trim_floor.py -e output
@@ -95,6 +96,15 @@ def main():
             "plain threshold-based trimming with no floor)."
         ),
     )
+    parser.add_argument(
+        "-e",
+        "--experiment",
+        type=str,
+        action="append",
+        default=None,
+        metavar="ID",
+        help="only these experiment(s); repeatable (default: every experiment in the config)",
+    )
     args = parser.parse_args()
 
     heads = args.head if args.head is not None else ["profile"]
@@ -103,6 +113,11 @@ def main():
     with open(CONFIG_PATH) as f:
         config = yaml.safe_load(f)
     experiments = list(config["experiments"].keys())
+    if args.experiment:
+        unknown = sorted(set(args.experiment) - set(experiments))
+        if unknown:
+            sys.exit(f"Error: not in config: {', '.join(unknown)}")
+        experiments = [e for e in experiments if e in args.experiment]
 
     # Load read counts for filtering
     read_counts_df = pd.read_csv(
@@ -163,8 +178,10 @@ def main():
                 skipped_no_attr += 1
                 continue
 
-            hits_path = call_hits_dir / "hits.tsv"
-            if hits_path.exists():
+            if any(
+                compressed_io.exists(call_hits_dir / name)
+                for name in ("hits.tsv", "hits_unique.tsv")
+            ):
                 skipped_done += 1
                 continue
 

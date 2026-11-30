@@ -1083,7 +1083,17 @@ python src/bpnet/hitcall/launch.py --dry-run
 python src/bpnet/hitcall/launch.py --head profile --head count
 python src/bpnet/hitcall/launch.py --min-reads 20000000
 python src/bpnet/hitcall/launch.py --min-trim-len 6  # apply compute_trim_floor.py's floor
+python src/bpnet/hitcall/launch.py --min-trim-len 6 -e ENCSR220XSM --call-hits-args '--global-lambda 0.8'
 ```
+
+`launch.py` treats an experiment/head as already called if its hits
+directory has `hits.tsv` or `hits_unique.tsv` (plain or `.gz`), and takes
+`-e/--experiment` (repeatable) to launch a subset. The Fi-NeMo 0.41 outputs
+(call-hits, post-hoc pipeline, reports, `hits_linked`) were moved to
+`hitcalls/bpnet_finemo0.41/` on 2026-11-25 before rerunning with the pinned
+next-version; `MOVED_FROM_hitcalls_bpnet.tsv` there lists every move. The
+`peaks.narrowPeak`/`regions.npz` caches stayed in place. All 0.41 runs used
+lambda 0.7 except ENCSR220XSM profile (0.8).
 
 Outputs:
 
@@ -1421,7 +1431,18 @@ wholesale despite the substantial improvement). It passes
 `finemo report -W`. Reports made before this fix used Fi-NeMo's default of
 400, so their `seqlets.tsv` places every seqlet 300 bp too far right and
 `num_hits_restricted` counts only the central 400 bp; `cwm_similarity` is
-unaffected:
+unaffected.
+
+Motifs mapped to a `--cwm-similarity-exempt-cluster` in the ENCODE
+MotifCompendium v30 (default `ProCap_TBP_0`, the TATA cluster; repeatable,
+`--no-cwm-similarity-exempt` to disable) are never dropped by the cutoff.
+TATA's hit-derived CWM is diluted by AT-rich background calls, so its
+`cwm_similarity` sits around 0.78-0.83 and the cutoff removed every TATA call
+in experiments such as ENCSR008TSD, ENCSR062QYF, ENCSR074XOP and ENCSR636RVF,
+including thousands placed 15-40 bp upstream of a PINTS summit. Exempt motifs
+still go through `filter_low_confidence_hits.py`. The exemption reads
+`motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
+(`--exempt-mapping-tsv` to override) and stops with an error if it's missing:
 
 ```bash
 python src/bpnet/hitcall/report_bpnet.py -e ENCSR882DWM
@@ -1588,9 +1609,17 @@ python src/bpnet/hitcall/launch_link.py --min-trim-len 6 --head profile --head c
 and also takes `-e/--experiment` (repeatable) and `--output-tag`.
 
 `motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
-is built from that compendium's `combined/metadata/motifcompendium_modelcluster_motif_index.tsv`,
+is built by `src/bpnet/motifcompendium/build_encode_mapping.py` from that
+compendium's `combined/metadata/motifcompendium_modelcluster_motif_index.tsv`,
 keeping only constituents of the 230 clusters in its filtered compendium (see
-`SOURCE.txt` there). Any `compendium_*` columns in a mapping TSV
+`SOURCE.txt` there). The script first checks that every experiment x head's
+pattern set matches `modisco/bpnet/*.modisco.h5`, since the mapping relies on
+the compendium's `pattern_N` being ours:
+
+```bash
+python src/bpnet/motifcompendium/build_encode_mapping.py
+```
+ Any `compendium_*` columns in a mapping TSV
 (`compendium_MCID`, `compendium_label`, `compendium_label_confidence`,
 `compendium_label_core`, `compendium_label_flank`) are carried into the
 linked hits. Hits from patterns its cleaning removed stay unmapped: about 7%
