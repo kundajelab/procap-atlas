@@ -213,6 +213,9 @@ def main():
                 ml htslib
 
                 mamba activate "${{PROCAP_ATLAS_ENV:-procap-atlas}}"
+                # Unbuffered, so a stall shows up as a log that stops advancing
+                export PYTHONUNBUFFERED=1
+                echo "=== $SLURM_JOB_ID on $(hostname) $(date)"
                 nvidia-smi -L
                 {call_hits_cmd}
             """)

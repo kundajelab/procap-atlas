@@ -406,16 +406,19 @@ def local_pattern_cwm(
 
 
 @lru_cache(maxsize=None)
-def cluster_reference_cwm(head: str, compendium_motif_name: str) -> np.ndarray:
+def cluster_reference_cwm(head: str, compendium_motif_name: str,
+                          reference_h5: Path | None = None) -> np.ndarray:
     """(L, 4) averaged contrib_scores CWM for one compendium cluster, from
     motifcompendium_{head}_cluster_averages.h5 -- the exact reference frame
     MotifCompendium's own cluster_averages() reverse-complement-aligned
     every contributing member to before averaging them into this cluster's
     logo (see pattern_is_flipped_relative_to_cluster()). Cached per (head,
     compendium_motif_name): compendium-seqlets mode calls this once per
-    contributing experiment for the same cluster.
+    contributing experiment for the same cluster. reference_h5 overrides the
+    default MC_DIR file; compendium-seqlets mode passes the h5 beside its
+    mapping TSV, so the reference and the cluster ids come from one build.
     """
-    path = MC_DIR / f"motifcompendium_{head}_cluster_averages.h5"
+    path = reference_h5 or (MC_DIR / f"motifcompendium_{head}_cluster_averages.h5")
     resolved = compressed_io.resolve(path, missing_ok=True)
     if resolved is None:
         raise SystemExit(
@@ -455,7 +458,7 @@ def _best_alignment_score(a: np.ndarray, b: np.ndarray) -> float:
 
 def pattern_is_flipped_relative_to_cluster(
     experiment: str, head: str, local_motif_name: str, compendium_motif_name: str,
-    modisco_h5: Path | None,
+    modisco_h5: Path | None, reference_h5: Path | None = None,
 ) -> bool:
     """True if this experiment's own local pattern aligns better to the
     compendium cluster's reference CWM as a reverse complement than as-is --
@@ -479,7 +482,7 @@ def pattern_is_flipped_relative_to_cluster(
     aggregated.
     """
     local_cwm = local_pattern_cwm(experiment, head, local_motif_name, modisco_h5)
-    cluster_cwm = cluster_reference_cwm(head, compendium_motif_name)
+    cluster_cwm = cluster_reference_cwm(head, compendium_motif_name, reference_h5)
     score_fwd = _best_alignment_score(local_cwm, cluster_cwm)
     score_rc = _best_alignment_score(_reverse_complement_cwm(local_cwm), cluster_cwm)
     return score_rc > score_fwd
@@ -576,6 +579,12 @@ def collect_metaplot(
                 "collect_metaplot(source='compendium-seqlets') needs compendium_motif_name"
             )
         pairs = compendium_experiments(compendium_motif_name, head, mapping_tsv)
+        # Orientation reference from the same compendium build as the mapping:
+        # mixing builds silently pools seqlets against the wrong cluster's CWM
+        reference_h5 = (
+            Path(mapping_tsv).parent / f"motifcompendium_{head}_cluster_averages.h5"
+            if mapping_tsv else None
+        )
         if verbose:
             print(f"{compendium_motif_name}: {len(pairs)} contributing experiment(s)")
         n_total = 0
@@ -586,6 +595,7 @@ def collect_metaplot(
                 )
                 flipped = pattern_is_flipped_relative_to_cluster(
                     exp, head, local_motif_name, compendium_motif_name, None,
+                    reference_h5,
                 )
                 total_reads = load_total_reads(exp)
                 if total_reads is None:

@@ -43,7 +43,7 @@ sequence and its defaults are built on):
    already failing cwm_similarity QC, so it must reflect hits from before
    the corroboration filter runs.
 4. filter_low_confidence_hits.py -- hit_seqlet_confidence, scoped to the
-   motifs step 3 flagged plus (profile head only) CA_INR_COMPENDIUM_ARGS
+   motifs step 3 flagged plus (profile head only) INR_COMPENDIUM_ARGS
    below, unconditionally -- cwm_similarity is structurally blind to that
    motif's overcalling, so step 3's scoping alone never catches it.
 5. report_bpnet.py (final pass) -- prefers hits_confidence_filtered.tsv
@@ -108,25 +108,26 @@ REPORT_SCRIPT = HITCALL_DIR / "report_bpnet.py"
 
 DEFAULT_LOW_CONFIDENCE_ARGS = "--score-column hit_seqlet_confidence --seqlet-low-similarity-only"
 
-# CA-Inr's MotifCompendium cluster_final ids (profile-head build, within
-# 0.95 / across 0.90), hand-identified by browsing the compendium's cluster
-# logo report -- neither cwm_similarity (its ~4bp trimmed core scores >0.9
-# regardless of real background contamination) nor detect_elbow_count's
-# identity-agnostic scoping reliably catches this motif, and JASPAR has no
-# core-promoter entry to bridge cluster_final's raw fragmentation into a
-# verifiable identity the way lookup_compendium_cluster.py's automatic check
-# does for named TFs (see filter_low_confidence_hits.py's module docstring).
-# cluster_final doesn't stratify by posneg, so both pos_patterns.N and
-# neg_patterns.N are passed for every id. Profile-head only: these ids come
-# from motifcompendium_profile_pattern_to_cluster.tsv specifically and would
-# be meaningless -- or wrongly matched to an unrelated motif -- against
-# count head's separate clustering.
-CA_INR_COMPENDIUM_CLUSTERS = [1, 6, 8, 81, 139, 144, 173, 194]
-CA_INR_COMPENDIUM_ARGS = " ".join(
-    f"--seqlet-compendium-clusters {posneg}_patterns.{cluster_id}"
-    for cluster_id in CA_INR_COMPENDIUM_CLUSTERS
-    for posneg in ("pos", "neg")
+# Initiator clusters in the ENCODE MotifCompendium v30 (profile head), by v30
+# cluster name: CA-Inr ProCap_NACC2_0 (CTG/CAG, v30 index 4), ProCap_SRY_0
+# (TCAGT, index 18) and ProCap_NACC2_2 (TG/CA, index 210), and TA-Inr
+# ProCap_PRDM14_0 (TAA, index 20); v30 labels
+# them after their nearest TF match. Neither cwm_similarity (a ~3-4bp trimmed
+# core can score >0.9 regardless of background contamination) nor
+# detect_elbow_count's identity-agnostic scoping reliably catches these
+# motifs, so their hits always get the corroboration filter.
+# Names rather than integer ids: the integer list this replaced
+# ([1, 6, 8, 81, 139, 144, 173, 194]) had gone stale after the profile
+# compendium was rebuilt and pointed at NFY, NRF1 and TBP instead. The names
+# are resolved through the v30 pattern-to-cluster mapping
+# (src/bpnet/motifcompendium/build_encode_mapping.py). Profile head only.
+INR_COMPENDIUM_CLUSTERS = ["ProCap_NACC2_0", "ProCap_SRY_0", "ProCap_NACC2_2", "ProCap_PRDM14_0"]
+INR_MAPPING_TSV = (
+    REPO_ROOT / "motifcompendium" / "encode_v30_procap" / "motifcompendium_profile_pattern_to_cluster.tsv"
 )
+INR_COMPENDIUM_ARGS = " ".join(
+    f"--seqlet-compendium-clusters {name}" for name in INR_COMPENDIUM_CLUSTERS
+) + f" --compendium-mapping-tsv {INR_MAPPING_TSV}"
 
 
 def main():
@@ -309,10 +310,10 @@ def main():
                 f"{cwm_trim_coords_flag}{tag_flag} {args.report_args}"
             )
             # Always applied for profile head, independent of --low-confidence-args
-            # (whether default or overridden) -- see CA_INR_COMPENDIUM_ARGS above.
+            # (whether default or overridden) -- see INR_COMPENDIUM_ARGS above.
             low_confidence_extra_args = args.low_confidence_args
             if head == "profile":
-                low_confidence_extra_args += " " + CA_INR_COMPENDIUM_ARGS
+                low_confidence_extra_args += " " + INR_COMPENDIUM_ARGS
             low_confidence_cmd = (
                 f"{run_prefix} {LOW_CONFIDENCE_SCRIPT} -e {exp_id} --head {head} -v"
                 f"{min_trim_flag}{tag_flag} {low_confidence_extra_args}"

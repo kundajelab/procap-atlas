@@ -643,10 +643,13 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
                           linespacing=1.2, loc="left")
 
         compendium_name = f"{posneg}_patterns.{int(r.cluster_final)}"
+        # A "{head}" placeholder lets one --metaplot-mapping-tsv serve both the
+        # count rows and the profile row, each from its own head's mapping
+        row_mapping = Path(str(mapping_tsv).format(head=head)) if mapping_tsv else None
         try:
             sense, antisense, n_inst = collect_metaplot(
                 "compendium-seqlets", head, config,
-                compendium_motif_name=compendium_name, mapping_tsv=mapping_tsv,
+                compendium_motif_name=compendium_name, mapping_tsv=row_mapping,
                 min_trim_len=metaplot_min_trim_len, window=metaplot_window,
                 bin_size=metaplot_bin_size,
             )
@@ -1018,7 +1021,10 @@ def main():
              "unrelated to --min-trim-len below, which controls CWM display "
              "trimming, not which hitcall directory metaplots are read from",
     )
-    parser.add_argument("--metaplot-mapping-tsv", type=Path, default=None)
+    parser.add_argument(
+        "--metaplot-mapping-tsv", type=Path, default=None,
+        help="pattern-to-cluster mapping for the metaplots; may contain {head}, "
+             "filled in per band (count rows vs the profile row)")
     parser.add_argument("--motif-class", default="TF-matched")
     parser.add_argument(
         "--collapse-curves", type=Path, default=None, metavar="PATH",

@@ -1503,13 +1503,19 @@ across the whole atlas before starting the next one:
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --dry-run
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --low-confidence-args '--score-column hit_seqlet_confidence --seqlet-low-similarity-only --seqlet-similarity-threshold 0.85'
-python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6 --force  # reprocess with CA_INR_COMPENDIUM_ARGS added below
+python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6 --force  # reprocess with INR_COMPENDIUM_ARGS added below
 ```
 
 For profile head only, `filter_low_confidence_hits.py` also always gets
-`--seqlet-compendium-clusters` for CA-Inr's 8 hand-identified MotifCompendium
-clusters (`CA_INR_COMPENDIUM_ARGS`, both `pos_patterns.N`/`neg_patterns.N`
-since `cluster_final` doesn't stratify by posneg) -- independent of
+`--seqlet-compendium-clusters` for the Initiator's ENCODE MotifCompendium v30
+clusters: CA-Inr `ProCap_NACC2_0` (CTG/CAG, v30 index 4), `ProCap_SRY_0`
+(TCAGT, index 18) and `ProCap_NACC2_2` (TG/CA, index 210), and TA-Inr
+`ProCap_PRDM14_0` (TAA, index 20), resolved through
+`motifcompendium/encode_v30_procap/motifcompendium_profile_pattern_to_cluster.tsv`
+(`INR_COMPENDIUM_ARGS`). These replace a list of 8 integer cluster ids
+that had gone stale when the profile compendium was rebuilt: runs before
+2026-11-30 applied this filter to NFY, NRF1 and TBP instead of the Initiator. The
+filter is independent of
 `--low-confidence-args`, so overriding that flag for an unrelated reason
 (e.g. a different `--seqlet-similarity-threshold`) can't silently drop CA-Inr
 coverage. This exists because `cwm_similarity` is structurally blind to
@@ -1627,6 +1633,22 @@ of count-head and 14% of profile-head final hits atlas-wide. Some of its
 labels name core-promoter elements after the nearest TF match (e.g.
 `ProCap_NACC2_0` and `ProCap_PRDM14_0` are Inr variants, `ProCap_CPEB1_*`
 contain TATA). `--output-tag` links a tagged `call_hits_bpnet.py` run.
+
+`src/bpnet/hitcall/diagnose_motif_initiation.py` checks whether a motif's
+hits sit where initiation actually happens, without using peak summits
+(summits move between peak calls and a CRE can initiate at several positions
+on one strand). It reads the strand-specific PRO-cap bigWigs at base
+resolution around each TF-MoDISco seqlet, raw hit and final hit of the given
+motifs, normalizes each instance by its own local reads, takes the expected
+initiation window from the seqlet profile's peak (e.g. +27 bp for TATA, 0 for
+an Initiator) and compares each set's share of reads there with nearby
+control windows. Outputs go to `figures/bpnet/hitcall_diagnostics/motif_initiation/`
+(metaplots PNG, summary TSV, profiles TSV):
+
+```bash
+python src/bpnet/hitcall/diagnose_motif_initiation.py \
+    --spec ENCSR074XOP:pos_patterns.pattern_12:TATA --spec ENCSR074XOP:pos_patterns.pattern_4:CA-Inr
+```
 
 ### Consolidated QC
 

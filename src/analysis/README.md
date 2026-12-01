@@ -114,6 +114,21 @@ sample rather than a neural one or a `metastatic_carcinoma` one — see
 
 ### Manuscript Panels
 
+**ENCODE MotifCompendium v30 rebuild.** Preprint v1 used this repo's own
+compendium: Fig. 2a–c were curated from the unmerged build and Fig. 2d–e /
+Supp. Fig. S3a–b came from `merged0.92`. To rebuild them on cmyun's v30
+compendium, `src/bpnet/motifcompendium/export_encode_figure_format.py` writes
+`motifcompendium/encode_v30_procap/figure_format/` in the layout these scripts
+read: integer `cluster_final` ids from the v30 MCID, per-head metadata,
+mappings and motif-class tables (core-promoter clusters marked unmatched),
+head-specific cluster-average CWMs (`*_cluster_averages.h5`) and v30's mixed-head
+CWMs (`*_cluster_averages_mixed.h5`). `configs/figure2_v30_exemplars.tsv` lists
+the curated 2a–c clusters and `src/analysis/build_figure2_v30_exemplars.py`
+turns it into exemplar tables. Pass `--compendium-dir`, `--annotation-tsv`
+and, for metaplots, `--metaplot-mapping-tsv
+"motifcompendium/encode_v30_procap/figure_format/motifcompendium_{head}_pattern_to_cluster.tsv"`
+(`{head}` is filled in per band). Outputs: `figures/motif_atlas/encode_v30/`.
+
 The manuscript is targeted at a Brief Communication (Nature
 Methods/Genetics: <1600 words, ~2 display items), so Figure 2 has to carry the
 entire motif-lexicon story in one multi-panel figure and everything else moves
