@@ -38,6 +38,8 @@ from pathlib import Path
 
 import h5py
 import matplotlib.pyplot as plt
+import re
+
 import numpy as np
 import pandas as pd
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
@@ -252,7 +254,7 @@ def load_cwm(h5_path: Path, cluster_id: int, posneg: str = "pos") -> np.ndarray 
 def trimmed_cwm(
     h5_path: Path, cluster_id: int, posneg: str = "pos",
     threshold: float = 0.3, min_len: int = 8, pad: int = 1,
-    pad_to: int | None = None,
+    pad_to: int | None = None, reverse_complement: bool = False,
 ) -> pd.DataFrame | None:
     """Trimmed CWM as a logomaker-ready frame, or None if the cluster is absent.
 
@@ -262,11 +264,14 @@ def trimmed_cwm(
     narrower than a 10bp one -- which makes it impossible to pick a single
     text size on a slide. Padding equalizes the glyph scale instead of
     equalizing the axes. Never truncates: a `pad_to` below the trimmed length
-    is ignored, so signal is not silently cropped.
+    is ignored, so signal is not silently cropped. `reverse_complement`
+    draws the cluster in the other orientation (see display_rc()).
     """
     cwm = load_cwm(h5_path, cluster_id, posneg)
     if cwm is None:
         return None
+    if reverse_complement:
+        cwm = cwm[::-1, ::-1].copy()
     start, end = trim_cwm(cwm.T, threshold=threshold, min_len=min_len)
     start, end = max(0, start - pad), min(len(cwm), end + pad)
     df = pd.DataFrame(cwm[start:end], columns=["A", "C", "G", "T"])
@@ -279,6 +284,28 @@ def trimmed_cwm(
                        ignore_index=True)
         assert len(df) == pad_to, (len(df), pad_to)
     return df
+
+
+def display_rc(row) -> bool:
+    """An exemplar row's `display_rc` flag: draw its logo reverse-complemented and
+    mirror its metaplot, for clusters whose canonical orientation puts
+    initiation on the opposite strand (e.g. v30's CA-Inr/TA-Inr clusters)."""
+    v = getattr(row, "display_rc", False)
+    return str(v).strip().lower() in ("true", "1", "yes")
+
+
+def cached_metaplot(cache_dir, key: str, compute):
+    """compute() -> (sense, antisense, n), memoized as an .npz under cache_dir."""
+    if cache_dir is None:
+        return compute()
+    path = Path(cache_dir) / (re.sub(r"[^A-Za-z0-9_.-]+", "_", key) + ".npz")
+    if path.exists():
+        z = np.load(path)
+        return z["sense"], z["antisense"], int(z["n"])
+    sense, antisense, n = compute()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, sense=sense, antisense=antisense, n=n)
+    return sense, antisense, n
 
 
 def max_trimmed_len(specs, trim_kwargs) -> int:
@@ -543,7 +570,8 @@ def _logo_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwargs,
     for i, r in enumerate(rows.itertuples()):
         ax = fig.add_subplot(inner[i // per_row, i % per_row])
         posneg = getattr(r, "posneg", "pos") or "pos"
-        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs)
+        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs,
+                         reverse_complement=display_rc(r))
         if df is None:
             ax.text(0.5, 0.5, f"cl {r.cluster_final}\nnot in h5", ha="center",
                     va="center", fontsize=5, color="#b2182b",
@@ -587,7 +615,7 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
                         head, config, per_row=6, label_fontsize=6.2,
                         category_style="rotated", metaplot_window=200,
                         metaplot_bin_size=5, metaplot_min_trim_len=None,
-                        mapping_tsv=None):
+                        mapping_tsv=None, metaplot_cache_dir=None):
     """Like _logo_grid, but each cell places a logo beside its own
     compendium-wide observed-signal metaplot (metaplot_motif.py's
     compendium-seqlets source) -- fusing the CWM and the signal that
@@ -627,7 +655,8 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
 
         ax_logo = fig.add_subplot(cell[0, 0])
         ax_meta = fig.add_subplot(cell[0, 1])
-        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs)
+        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs,
+                         reverse_complement=display_rc(r))
         if df is None:
             ax_logo.text(0.5, 0.5, f"cl {r.cluster_final}\nnot in h5", ha="center",
                         va="center", fontsize=5, color="#b2182b",
@@ -647,12 +676,19 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
         # count rows and the profile row, each from its own head's mapping
         row_mapping = Path(str(mapping_tsv).format(head=head)) if mapping_tsv else None
         try:
-            sense, antisense, n_inst = collect_metaplot(
-                "compendium-seqlets", head, config,
-                compendium_motif_name=compendium_name, mapping_tsv=row_mapping,
-                min_trim_len=metaplot_min_trim_len, window=metaplot_window,
-                bin_size=metaplot_bin_size,
-            )
+            key = (f"{head}_{compendium_name}_{row_mapping}_w{metaplot_window}"
+                   f"_b{metaplot_bin_size}_t{metaplot_min_trim_len}")
+            sense, antisense, n_inst = cached_metaplot(
+                metaplot_cache_dir, key, lambda: collect_metaplot(
+                    "compendium-seqlets", head, config,
+                    compendium_motif_name=compendium_name, mapping_tsv=row_mapping,
+                    min_trim_len=metaplot_min_trim_len, window=metaplot_window,
+                    bin_size=metaplot_bin_size,
+                ))
+            if display_rc(r):
+                # The reverse-complemented motif's own strand is the old
+                # antisense, and its downstream is the old upstream
+                sense, antisense = antisense[::-1].copy(), sense[::-1].copy()
             draw_metaplot(ax_meta, sense, antisense, metaplot_window, metaplot_bin_size)
             ax_meta.text(0.97, 0.92, f"n={n_inst:,}", transform=ax_meta.transAxes,
                         fontsize=4.5, ha="right", va="top", color="#555555")
@@ -803,7 +839,7 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
                     min_hspace=None, head="count", with_metaplots=False,
                     metaplot_config=None, metaplot_window=200,
                     metaplot_bin_size=5, metaplot_min_trim_len=None,
-                    metaplot_mapping_tsv=None):
+                    metaplot_mapping_tsv=None, metaplot_cache_dir=None):
     trim_kwargs = trim_kwargs or {}
     if with_metaplots and metaplot_config is None:
         import yaml
@@ -882,6 +918,7 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
                 metaplot_bin_size=metaplot_bin_size,
                 metaplot_min_trim_len=metaplot_min_trim_len,
                 mapping_tsv=metaplot_mapping_tsv,
+                metaplot_cache_dir=metaplot_cache_dir,
             )
         else:
             total += _logo_grid(fig, inner[i, 0], df, h5, subtitle, label_fn,
@@ -967,7 +1004,8 @@ def save_individual_logos(
     written = []
     for r in rows.itertuples():
         posneg = getattr(r, "posneg", "pos") or "pos"
-        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs)
+        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs,
+                         reverse_complement=display_rc(r))
         if df is None:
             continue
         fig, ax = plt.subplots(figsize=figsize)
@@ -1021,6 +1059,10 @@ def main():
              "unrelated to --min-trim-len below, which controls CWM display "
              "trimming, not which hitcall directory metaplots are read from",
     )
+    parser.add_argument(
+        "--metaplot-cache-dir", type=Path, default=None, metavar="DIR",
+        help="cache each cluster's metaplot here as .npz, so the split panels "
+             "and reruns with other CWMs reuse it instead of re-reading bigWigs")
     parser.add_argument(
         "--metaplot-mapping-tsv", type=Path, default=None,
         help="pattern-to-cluster mapping for the metaplots; may contain {head}, "
@@ -1333,6 +1375,7 @@ def main():
         metaplot_bin_size=args.metaplot_bin_size,
         metaplot_min_trim_len=args.metaplot_min_trim_len,
         metaplot_mapping_tsv=args.metaplot_mapping_tsv,
+        metaplot_cache_dir=args.metaplot_cache_dir,
     )
 
     if args.profile_exemplars and profile_rows is None:

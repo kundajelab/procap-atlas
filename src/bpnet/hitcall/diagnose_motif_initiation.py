@@ -4,7 +4,8 @@
 For each (experiment, motif), reads the experiment's processed strand-specific
 PRO-cap bigWigs at base resolution around every Fi-NeMo hit (raw
 hits_unique.tsv and final hits_filtered.tsv) and every TF-MoDISco seqlet of
-that motif (report/seqlets.tsv), oriented by the instance's strand. No peak
+that motif (placed from its MoDISco h5; see modisco_seqlets()), oriented by
+the instance's strand. No peak
 summits are used: summits move between calls and a CRE can initiate at
 several positions on one strand, so a motif's expected position is judged
 against the reads themselves.
@@ -31,6 +32,7 @@ Usage:
 import argparse
 from pathlib import Path
 
+import h5py
 import matplotlib
 
 matplotlib.use("Agg")
@@ -41,14 +43,18 @@ import pybigtools
 import yaml
 
 import compressed_io
-from call_hits_bpnet import resolve_experiment_paths
+from call_hits_bpnet import DEFAULT_CWM_TRIM_THRESHOLD, resolve_experiment_paths
+from finemo.data_io import trim_motif
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 CONFIG_PATH = REPO_ROOT / "configs" / "experiment_config.yaml"
 OUT_DIR = REPO_ROOT / "figures" / "bpnet" / "hitcall_diagnostics" / "motif_initiation"
+MODISCO_DIR = REPO_ROOT / "modisco" / "bpnet"
 REGION_WIDTH = 2114
 FLANK = 200
 WIN_HALF = 5
+FLANK_FOLD_START = 100  # flank background for fold change: |offset| > 100 bp, both strands
+BIN = 5  # bp per bin in the fold-change figure, as in the preprint metaprofiles
 CONTROL_OFFSETS = [o for o in range(-150, -59, 10)] + [o for o in range(60, 151, 10)]
 # Validated categorical slots 1-3 (light surface); text stays in ink colours
 SET_COLORS = {"seqlets": "#2a78d6", "raw hits": "#eb6834", "final hits": "#1baf7a"}
@@ -74,6 +80,40 @@ def load_region_signal(experiment, region_starts, chroms):
             out[i, k, a - s : b - s] = np.abs(np.rint(v)).astype(np.int32)
         bw.close()
     return out
+
+
+def modisco_seqlets(experiment, head, local_motif_name, qc):
+    """Seqlets of one local motif as a hits-like table (peak_id, motif_name, start,
+    end, strand), placed straight from the experiment's MoDISco h5 rather than a
+    report's seqlets.tsv: reports made before report_bpnet.py passed -W 1000
+    place every seqlet 300 bp too far right. Mirrors
+    metaplot_motif.seqlet_positions(): seqlet coordinates are local to the
+    h5's window_size crop of each region, example_idx is the region's peak_id,
+    and each seqlet is trimmed to the pattern's informative core
+    (trim_motif at the default threshold), mirrored for reverse-complement
+    matches. strand is "-" for reverse-complement matches, as for hits. One row
+    per genomic site."""
+    grp, pat = local_motif_name.split(".")
+    with h5py.File(MODISCO_DIR / f"{experiment}_{'count' if head == 'count' else 'profile'}.modisco.h5", "r") as f:
+        window = int(f.attrs["window_size"])
+        s = f[grp][pat]["seqlets"]
+        starts, ends, idx, rc = s["start"][:], s["end"][:], s["example_idx"][:], s["is_revcomp"][:].astype(bool)
+        cwm = f[grp][pat]["contrib_scores"][:]
+    t0, t1 = trim_motif(cwm.T, DEFAULT_CWM_TRIM_THRESHOLD)
+    crop = REGION_WIDTH // 2 - window // 2
+    region_start = dict(zip(qc["peak_id"].to_list(), qc["peak_region_start"].to_list()))
+    keep = np.array([int(i) in region_start for i in idx])
+    base = np.array([region_start.get(int(i), 0) for i in idx]) + crop
+    start = np.where(rc, base + ends - t1, base + starts + t0)
+    out = pl.DataFrame({
+        "peak_id": idx[keep].astype(np.int64), "motif_name": local_motif_name,
+        "start": start[keep].astype(np.int64), "end": (start[keep] + (t1 - t0)).astype(np.int64),
+        "strand": np.where(rc[keep], "-", "+"),
+    })
+    # A seqlet in overlapping peak regions appears once per region; keep one per
+    # genomic site, as the report's seqlets.tsv does
+    return (out.join(qc.select(pl.col("peak_id").cast(pl.Int64), "chr"), on="peak_id")
+               .unique(subset=["chr", "start", "strand"], keep="first", maintain_order=True))
 
 
 def instance_profiles(signal, inst):
@@ -113,14 +153,53 @@ def window_share(prof_norm, ch, centre):
     return prof_norm[:, ch, c - WIN_HALF : c + WIN_HALF + 1].sum(axis=1)
 
 
+def plot_fold_over_flank(panels, out_path):
+    """Each set's mean profile divided by its own flank background (|offset| > 100 bp,
+    both strands), in 5-bp bins on a log axis, so seqlets and hits read on one scale.
+    Rows are oriented so the strand carrying the seqlet initiation peak comes first."""
+    x = np.arange(-FLANK, FLANK + 1)
+    nb = len(x) // BIN
+    xb = x[: nb * BIN].reshape(nb, BIN).mean(axis=1)
+    fig, axes = plt.subplots(len(panels), 2, figsize=(10, 2.4 * len(panels)), sharex=True, squeeze=False)
+    for r, (e, lab, m, mean_prof, ch, centre) in enumerate(panels):
+        order = (ch, 1 - ch)
+        for col, c in enumerate(order):
+            ax = axes[r, col]
+            ax.axhline(1, color=INK_2, linewidth=0.6, linestyle="--")
+            for name, (mp, n, n_has) in mean_prof.items():
+                flank = np.concatenate([mp[:, :FLANK - FLANK_FOLD_START], mp[:, FLANK + FLANK_FOLD_START + 1:]], axis=1).mean()
+                y = mp[c][: nb * BIN].reshape(nb, BIN).mean(axis=1) / max(flank, 1e-12)
+                ax.plot(xb, np.maximum(y, 1e-2), color=SET_COLORS[name], linewidth=1.4, label=f"{name} (n={n:,})")
+            ax.set_yscale("log")
+            if col == 0:
+                ax.axvspan(centre - WIN_HALF, centre + WIN_HALF, color=GRID, zorder=0)
+                ax.set_ylabel("fold over own flank (log)", fontsize=8, color=INK_2)
+            ax.grid(axis="y", color=GRID, linewidth=0.6, which="major")
+            for s in ("top", "right"):
+                ax.spines[s].set_visible(False)
+            ax.tick_params(colors=INK_2, labelsize=8)
+            strand = "initiation strand (seqlet peak)" if col == 0 else "other strand"
+            ax.set_title(f"{e} {lab} ({m.replace('_patterns.pattern_', '')}): {strand}", fontsize=9, color=INK, loc="left")
+        axes[r, 1].legend(fontsize=7, frameon=False, labelcolor=INK, loc="upper right")
+    for ax in axes[-1]:
+        ax.set_xlabel("bp from motif centre, 5-bp bins (downstream of motif = positive)", fontsize=8, color=INK_2)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+
+
 def main():
+    global OUT_DIR
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--spec", action="append", required=True, metavar="EXP:MOTIF:LABEL",
                         help="experiment, local motif name and a display label; repeatable")
     parser.add_argument("--head", default="profile", choices=["profile", "count"])
     parser.add_argument("--min-trim-len", type=int, default=6)
     parser.add_argument("--output-tag", default=None)
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR,
+                        help=f"output directory (default: {OUT_DIR})")
     args = parser.parse_args()
+    OUT_DIR = args.out_dir
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     specs = [s.split(":", 2) for s in args.spec]
@@ -134,13 +213,13 @@ def main():
         qc = read_tsv(hits_dir / "peaks_qc.tsv").select("peak_id", "chr", "peak_region_start").with_row_index("row")
         print(f"{e}: loading PRO-cap signal for {qc.height:,} regions", flush=True)
         signal = load_region_signal(e, qc["peak_region_start"].to_list(), qc["chr"].to_list())
-        sets = {
-            "seqlets": read_tsv(hits_dir / "report" / "seqlets.tsv"),
+        hit_sets = {
             "raw hits": read_tsv(hits_dir / "hits_unique.tsv"),
             "final hits": read_tsv(hits_dir / "hits_filtered.tsv"),
         }
         for m, lab in motifs:
             mean_prof, norms = {}, {}
+            sets = {"seqlets": modisco_seqlets(e, args.head, m, qc), **hit_sets}
             for name, tab in sets.items():
                 n, norm = normalized_profiles(signal, tab, m, qc)
                 if n == 0:
@@ -164,8 +243,11 @@ def main():
                 beats_all = (obs > ctrl.max(axis=1)).mean()
                 chance_beats = 1.0 / (ctrl.shape[1] + 1)  # exchangeable windows: chance of being the largest
                 excess = (beats_all - chance_beats) / (1 - chance_beats) * len(obs)
+                c0 = centre + FLANK
+                flank = np.concatenate([mp[:, :FLANK - FLANK_FOLD_START], mp[:, FLANK + FLANK_FOLD_START + 1:]], axis=1)
                 summary.append(dict(
                     experiment=e, motif=m, label=lab, set=name, instances=n,
+                    peak_over_flank=round(float(mp[ch, c0 - WIN_HALF:c0 + WIN_HALF + 1].mean() / max(flank.mean(), 1e-12)), 1),
                     pct_with_reads=round(100 * n_has / n, 1),
                     window=f"{'same' if ch == 0 else 'opposite'} strand {centre:+d}±{WIN_HALF}",
                     window_share_pct=round(100 * float(obs.mean()), 2),
@@ -207,6 +289,8 @@ def main():
         ax.set_xlabel("bp from motif centre (downstream of motif = positive)", fontsize=8, color=INK_2)
     fig.tight_layout()
     fig.savefig(OUT_DIR / "motif_initiation_metaplots.png", dpi=200)
+    plt.close(fig)
+    plot_fold_over_flank(panels, OUT_DIR / "motif_initiation_fold_over_flank.png")
     print(pl.read_csv(OUT_DIR / "motif_initiation_summary.tsv", separator="\t"))
     print(f"Wrote {OUT_DIR}")
 

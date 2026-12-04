@@ -128,6 +128,12 @@ turns it into exemplar tables. Pass `--compendium-dir`, `--annotation-tsv`
 and, for metaplots, `--metaplot-mapping-tsv
 "motifcompendium/encode_v30_procap/figure_format/motifcompendium_{head}_pattern_to_cluster.tsv"`
 (`{head}` is filled in per band). Outputs: `figures/motif_atlas/encode_v30/`.
+An exemplar table's optional `display_rc` column (set in the config) draws
+that cluster's logo reverse-complemented and mirrors its metaplot, for
+clusters whose canonical orientation puts initiation on the other strand
+(v30's `NACC2_0` and `PRDM14_0`). `plot_figure2.py --metaplot-cache-dir DIR`
+stores each cluster's metaplot as `.npz`, so the split panels and a rerun
+with other CWMs reuse it instead of re-reading every bigWig.
 
 The manuscript is targeted at a Brief Communication (Nature
 Methods/Genetics: <1600 words, ~2 display items), so Figure 2 has to carry the

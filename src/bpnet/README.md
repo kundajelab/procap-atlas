@@ -1650,6 +1650,31 @@ python src/bpnet/hitcall/diagnose_motif_initiation.py \
     --spec ENCSR074XOP:pos_patterns.pattern_12:TATA --spec ENCSR074XOP:pos_patterns.pattern_4:CA-Inr
 ```
 
+Seqlets are placed straight from each experiment's MoDISco h5 (one per
+genomic site), not from a report's `seqlets.tsv`, so reports made before the
+`-W 1000` fix don't shift them. It also writes
+`motif_initiation_fold_over_flank.png` (each set relative to its own flank,
+log scale, 5-bp bins, rows oriented by the seqlet initiation peak) and a
+`peak_over_flank` summary column; `--out-dir` and `--output-tag` select
+another output directory and a tagged run.
+
+Related diagnostics, all writing under `figures/bpnet/hitcall_diagnostics/`:
+
+- `diagnose_hit_score_strata.py`: for calibrating a per-motif score cutoff.
+  Bins a motif's hits into within-motif deciles of each hit score and reports
+  the share with initiation at the seqlet-defined window (chance-corrected),
+  per decile and cumulatively ("keep this decile and above"), for all
+  chromosomes and for even- and odd-fold chromosome halves
+  (`hit_score_strata/`).
+- `diagnose_summit_positioning.py`: hits relative to PINTS summits against a
+  shuffled null (TATA 15-40 bp upstream, Initiator +/-3 bp), per pipeline
+  stage, for the specs in `configs/summit_positioning_specs.tsv`
+  (`summit_positioning/`). Summits undercount real sites; use it to compare
+  sets scored against the same summits.
+- `tata_qc_atlas.py`: atlas-wide table of strong TATA motifs (unmerged profile
+  clusters 21/48/63/141/183): v30 cluster, trimmed width, hits per stage,
+  cwm_similarity and QC outcome, per motif and per experiment (`tata_qc/`).
+
 ### Consolidated QC
 
 `report_bpnet.py`'s final pass writes one `motif_report.tsv` per experiment

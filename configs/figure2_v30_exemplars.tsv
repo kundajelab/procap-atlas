@@ -1,30 +1,31 @@
 # Figure 2a-c exemplars on the ENCODE MotifCompendium v30, cross-walked from the preprint v1 panels
 # (figures/motif_atlas/fig2abc_v30_crosswalk.tsv). band: profile (2a), ubiquitous (2b), restricted (2c).
-band	v30_name	preprint_v1_label
-profile	ProCap_NACC2_0	CA-Inr
-profile	ProCap_TBP_0	TATA
-profile	ProCap_PRDM14_0	TA-Inr
-ubiquitous	ProCap_KLF-SP_0	SP/KLF
-ubiquitous	ProCap_NFY-PBX_0	NFY
-ubiquitous	ProCap_ATF-CREB_0	ATF1
-ubiquitous	ProCap_ETV_0	ETS
-ubiquitous	ProCap_JUN-FOS_0	AP-1
-ubiquitous	ProCap_NRF1_0	NRF1
-ubiquitous	ProCap_ZNF-THAP_0	ZNF143
-ubiquitous	ProCap_MITF-USF_0	TFEC
-ubiquitous	ProCap_ZBED1_0	BANP
-ubiquitous	ProCap_SPI_0	ELK1:SREBF2
-restricted	ProCap_MEF_0	MEF2
-restricted	ProCap_POU_0	POU:SOX
-restricted	ProCap_POU_1	POU2F2
-restricted	ProCap_TCF_0	NEUROG
-restricted	ProCap_FOX_1	ARID
-restricted	ProCap_REL-NFKB_0	RELA + REL
-restricted	ProCap_GATA-SIX_0	GATA
-restricted	ProCap_TCF_1	TCF12
-restricted	ProCap_KLF-SP::ETV_0	ZBTB8A
-restricted	ProCap_ETV_3	ZBTB11
-restricted	ProCap_EBF_0	EBF
-restricted	ProCap_ETV_4	SPIB
-restricted	ProCap_RXR-HNF_0	(new: replaces BCL11B)
-restricted	ProCap_FOX_0	(new: replaces merged REL/RELA slot)
+# display_rc: draw the logo reverse-complemented and mirror the metaplot (v30's canonical orientation puts these Initiators' initiation on the other strand).
+band	v30_name	preprint_v1_label	display_rc
+profile	ProCap_NACC2_0	CA-Inr	True
+profile	ProCap_TBP_0	TATA	False
+profile	ProCap_PRDM14_0	TA-Inr	True
+ubiquitous	ProCap_KLF-SP_0	SP/KLF	False
+ubiquitous	ProCap_NFY-PBX_0	NFY	False
+ubiquitous	ProCap_ATF-CREB_0	ATF1	False
+ubiquitous	ProCap_ETV_0	ETS	False
+ubiquitous	ProCap_JUN-FOS_0	AP-1	False
+ubiquitous	ProCap_NRF1_0	NRF1	False
+ubiquitous	ProCap_ZNF-THAP_0	ZNF143	False
+ubiquitous	ProCap_MITF-USF_0	TFEC	False
+ubiquitous	ProCap_ZBED1_0	BANP	False
+ubiquitous	ProCap_SPI_0	ELK1:SREBF2	False
+restricted	ProCap_MEF_0	MEF2	False
+restricted	ProCap_POU_0	POU:SOX	False
+restricted	ProCap_POU_1	POU2F2	False
+restricted	ProCap_TCF_0	NEUROG	False
+restricted	ProCap_FOX_1	ARID	False
+restricted	ProCap_REL-NFKB_0	RELA + REL	False
+restricted	ProCap_GATA-SIX_0	GATA	False
+restricted	ProCap_TCF_1	TCF12	False
+restricted	ProCap_KLF-SP::ETV_0	ZBTB8A	False
+restricted	ProCap_ETV_3	ZBTB11	False
+restricted	ProCap_EBF_0	EBF	False
+restricted	ProCap_ETV_4	SPIB	False
+restricted	ProCap_RXR-HNF_0	(new: replaces BCL11B)	False
+restricted	ProCap_FOX_0	(new: replaces merged REL/RELA slot)	False
