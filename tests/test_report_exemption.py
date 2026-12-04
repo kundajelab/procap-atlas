@@ -47,3 +47,18 @@ def test_default_mapping_covers_tata_that_fails_the_cutoff():
         assert motif in report_bpnet.exempt_local_motifs(
             path, experiment, report_bpnet.DEFAULT_EXEMPT_CLUSTERS
         )
+
+
+def test_default_exemption_covers_core_promoter_clusters():
+    assert set(report_bpnet.DEFAULT_EXEMPT_CLUSTERS) == {
+        "ProCap_TBP_0", "ProCap_PRDM14_0", "ProCap_NACC2_0", "ProCap_SRY_0", "ProCap_NACC2_2",
+    }
+
+
+def test_default_mapping_covers_ta_inr_that_fails_the_cutoff():
+    path = Path(report_bpnet.EXEMPT_MAPPING_TEMPLATE.format(head="profile"))
+    if not path.exists():
+        pytest.skip(f"{path} not built (src/bpnet/motifcompendium/build_encode_mapping.py)")
+    # TA-Inr motifs that the 0.8 cutoff dropped in the new-version pilot runs
+    for experiment, motif in [("ENCSR074XOP", "pos_patterns.pattern_30"), ("ENCSR008TSD", "pos_patterns.pattern_23")]:
+        assert motif in report_bpnet.exempt_local_motifs(path, experiment, report_bpnet.DEFAULT_EXEMPT_CLUSTERS)

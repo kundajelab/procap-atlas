@@ -20,12 +20,16 @@ filter_low_confidence_hits.py's module docstring and src/bpnet/README.md
 for the full investigation.
 
 Motifs that the ENCODE MotifCompendium v30 maps to a
---cwm-similarity-exempt-cluster (default ProCap_TBP_0, TATA) are never
-dropped by the cutoff: TATA's hit-derived CWM is diluted by AT-rich
-background calls, so its cwm_similarity sits around 0.78-0.83 and the
-cutoff otherwise removes all of an experiment's TATA calls, positioned
-sites included. Exempt motifs still go through
-filter_low_confidence_hits.py.
+--cwm-similarity-exempt-cluster are never dropped by the cutoff. The default
+is the core-promoter clusters: TATA (ProCap_TBP_0), TA-Inr (ProCap_PRDM14_0)
+and CA-Inr (ProCap_NACC2_0, ProCap_SRY_0, ProCap_NACC2_2). Their hit-derived
+CWMs are diluted by background calls of these short, low-information motifs,
+so their cwm_similarity sits near the cutoff (TATA ~0.78-0.83; TA-Inr median
+0.875, with 24% of TA-Inr motifs failing in the 0.41 run) and the cutoff
+otherwise removes all of a motif's calls, positioned sites included.
+Core-promoter elements are judged by position instead (see
+diagnose_motif_initiation.py and diagnose_hit_score_strata.py), and exempt
+motifs still go through filter_low_confidence_hits.py.
 
 `cwm_similarity` is computed from `regions.npz` + `hits.tsv` + the motif h5's
 own CWMs, independent of TF-MoDISco seqlets, so `--no-recall` is always used
@@ -99,7 +103,13 @@ from call_hits_bpnet import DEFAULT_CWM_TRIM_THRESHOLD, resolve_hits_path, trim_
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 # ENCODE MotifCompendium v30 clusters exempt from the cwm_similarity cutoff
 # (src/bpnet/motifcompendium/build_encode_mapping.py builds the mapping)
-DEFAULT_EXEMPT_CLUSTERS = ("ProCap_TBP_0",)
+DEFAULT_EXEMPT_CLUSTERS = (
+    "ProCap_TBP_0",     # TATA
+    "ProCap_PRDM14_0",  # TA-Inr
+    "ProCap_NACC2_0",   # CA-Inr (CTG/CAG)
+    "ProCap_SRY_0",     # CA-Inr (TCAGT)
+    "ProCap_NACC2_2",   # CA-Inr (TG/CA)
+)
 EXEMPT_MAPPING_TEMPLATE = str(
     REPO_ROOT / "motifcompendium" / "encode_v30_procap" / "motifcompendium_{head}_pattern_to_cluster.tsv"
 )
@@ -230,9 +240,10 @@ def main():
         help=(
             "compendium cluster whose local motifs are never dropped by "
             "--cwm-similarity-threshold; repeatable (default: "
-            f"{', '.join(DEFAULT_EXEMPT_CLUSTERS)}). TATA's hit-derived CWM is "
-            "diluted by AT-rich background calls, so its cwm_similarity sits near "
-            "the cutoff and the cutoff removes its positioned sites wholesale"
+            f"{', '.join(DEFAULT_EXEMPT_CLUSTERS)}: the core-promoter clusters, "
+            "TATA, TA-Inr and CA-Inr). Their hit-derived CWMs are diluted by "
+            "background calls, so their cwm_similarity sits near the cutoff and "
+            "the cutoff removes their positioned sites wholesale"
         ),
     )
     parser.add_argument(

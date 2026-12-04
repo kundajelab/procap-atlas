@@ -1434,12 +1434,18 @@ wholesale despite the substantial improvement). It passes
 unaffected.
 
 Motifs mapped to a `--cwm-similarity-exempt-cluster` in the ENCODE
-MotifCompendium v30 (default `ProCap_TBP_0`, the TATA cluster; repeatable,
-`--no-cwm-similarity-exempt` to disable) are never dropped by the cutoff.
-TATA's hit-derived CWM is diluted by AT-rich background calls, so its
-`cwm_similarity` sits around 0.78-0.83 and the cutoff removed every TATA call
-in experiments such as ENCSR008TSD, ENCSR062QYF, ENCSR074XOP and ENCSR636RVF,
-including thousands placed 15-40 bp upstream of a PINTS summit. Exempt motifs
+MotifCompendium v30 (repeatable, `--no-cwm-similarity-exempt` to disable)
+are never dropped by the cutoff. The default is the core-promoter clusters:
+TATA `ProCap_TBP_0`, TA-Inr `ProCap_PRDM14_0` and CA-Inr `ProCap_NACC2_0`,
+`ProCap_SRY_0`, `ProCap_NACC2_2`. Their hit-derived CWMs are diluted by
+background calls of these short, low-information motifs, so their
+`cwm_similarity` sits near the cutoff. In the Fi-NeMo 0.41 run, the cutoff
+removed every TATA call in experiments such as ENCSR008TSD, ENCSR062QYF,
+ENCSR074XOP and ENCSR636RVF (13% of TATA motifs failed), and 24% of TA-Inr
+motifs (66 of 279, 3.9M hits; 28 of 190 experiments lost TA-Inr entirely),
+including sites positioned at the expected offset from initiation.
+Core-promoter elements are judged by position instead
+(`diagnose_motif_initiation.py`, `diagnose_hit_score_strata.py`). Exempt motifs
 still go through `filter_low_confidence_hits.py`. The exemption reads
 `motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
 (`--exempt-mapping-tsv` to override) and stops with an error if it's missing:
