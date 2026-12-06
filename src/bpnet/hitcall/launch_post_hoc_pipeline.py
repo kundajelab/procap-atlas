@@ -43,13 +43,15 @@ sequence and its defaults are built on):
    already failing cwm_similarity QC, so it must reflect hits from before
    the corroboration filter runs.
 4. filter_low_confidence_hits.py -- hit_seqlet_confidence, scoped to the
-   motifs step 3 flagged plus (profile head only) INR_COMPENDIUM_ARGS
-   below, unconditionally -- cwm_similarity is structurally blind to that
-   motif's overcalling, so step 3's scoping alone never catches it.
+   motifs step 3 flagged plus (profile head only) ProCap_NACC2_2, and never
+   applied to the tiered core-promoter motifs (CORE_PROMOTER_ARGS below).
 5. report_bpnet.py (final pass) -- prefers hits_confidence_filtered.tsv
-   from step 4; --cwm-similarity-threshold defaults to 0.8, not 0.9, to
-   retain core-promoter motifs step 4 substantially improved but didn't
-   quite push past 0.9.
+   from step 4; --cwm-similarity-threshold defaults to 0.8, and the
+   core-promoter clusters are exempt from it (report_bpnet.py).
+6. tier_core_promoter_hits.py (profile head only) -- adds core_element,
+   core_score, core_rank and core_tier columns to hits_filtered.tsv for the
+   TATA/TA-Inr/CA-Inr motifs from the fixed model in
+   configs/core_promoter_tiers.json. Drops nothing.
 
 `set -e` aborts the whole job if any stage fails. Submitted with
 --requeue (default --partition includes preemptible `owners`), safe since
@@ -105,29 +107,31 @@ EXTRACT_REGIONS_SCRIPT = HITCALL_DIR / "extract_regions_bpnet.py"
 REPEAT_DENSITY_SCRIPT = HITCALL_DIR / "filter_repeat_density.py"
 LOW_CONFIDENCE_SCRIPT = HITCALL_DIR / "filter_low_confidence_hits.py"
 REPORT_SCRIPT = HITCALL_DIR / "report_bpnet.py"
+TIER_SCRIPT = HITCALL_DIR / "tier_core_promoter_hits.py"
 
 DEFAULT_LOW_CONFIDENCE_ARGS = "--score-column hit_seqlet_confidence --seqlet-low-similarity-only"
 
-# Initiator clusters in the ENCODE MotifCompendium v30 (profile head), by v30
-# cluster name: CA-Inr ProCap_NACC2_0 (CTG/CAG, v30 index 4), ProCap_SRY_0
-# (TCAGT, index 18) and ProCap_NACC2_2 (TG/CA, index 210), and TA-Inr
-# ProCap_PRDM14_0 (TAA, index 20); v30 labels
-# them after their nearest TF match. Neither cwm_similarity (a ~3-4bp trimmed
-# core can score >0.9 regardless of background contamination) nor
-# detect_elbow_count's identity-agnostic scoping reliably catches these
-# motifs, so their hits always get the corroboration filter.
-# Names rather than integer ids: the integer list this replaced
-# ([1, 6, 8, 81, 139, 144, 173, 194]) had gone stale after the profile
-# compendium was rebuilt and pointed at NFY, NRF1 and TBP instead. The names
-# are resolved through the v30 pattern-to-cluster mapping
+# Core-promoter clusters in the ENCODE MotifCompendium v30 (profile head), by
+# v30 cluster name: TATA ProCap_TBP_0, TA-Inr ProCap_PRDM14_0 (v30 index 20),
+# CA-Inr ProCap_NACC2_0 (index 4) and ProCap_SRY_0 (index 18); v30 labels them
+# after their nearest TF match. Their hits skip the corroboration filter
+# (step 4) and are ranked and tiered by tier_core_promoter_hits.py (step 6)
+# instead: on top of a score ranking, corroboration removed PRO-cap-positioned
+# TA-Inr hits without raising precision. ProCap_NACC2_2 (CA-Inr-like, index
+# 210; every local motif a negative-attribution pattern, hits positioned at
+# chance) keeps the corroboration filter and is not tiered. Names are resolved
+# through the v30 pattern-to-cluster mapping
 # (src/bpnet/motifcompendium/build_encode_mapping.py). Profile head only.
-INR_COMPENDIUM_CLUSTERS = ["ProCap_NACC2_0", "ProCap_SRY_0", "ProCap_NACC2_2", "ProCap_PRDM14_0"]
-INR_MAPPING_TSV = (
+TIERED_CORE_CLUSTERS = ["ProCap_TBP_0", "ProCap_PRDM14_0", "ProCap_NACC2_0", "ProCap_SRY_0"]
+CORROBORATED_CLUSTERS = ["ProCap_NACC2_2"]
+CORE_MAPPING_TSV = (
     REPO_ROOT / "motifcompendium" / "encode_v30_procap" / "motifcompendium_profile_pattern_to_cluster.tsv"
 )
-INR_COMPENDIUM_ARGS = " ".join(
-    f"--seqlet-compendium-clusters {name}" for name in INR_COMPENDIUM_CLUSTERS
-) + f" --compendium-mapping-tsv {INR_MAPPING_TSV}"
+CORE_PROMOTER_ARGS = (
+    " ".join(f"--exclude-compendium-clusters {name}" for name in TIERED_CORE_CLUSTERS)
+    + " " + " ".join(f"--seqlet-compendium-clusters {name}" for name in CORROBORATED_CLUSTERS)
+    + f" --compendium-mapping-tsv {CORE_MAPPING_TSV}"
+)
 
 
 def main():
@@ -310,13 +314,19 @@ def main():
                 f"{cwm_trim_coords_flag}{tag_flag} {args.report_args}"
             )
             # Always applied for profile head, independent of --low-confidence-args
-            # (whether default or overridden) -- see INR_COMPENDIUM_ARGS above.
+            # (whether default or overridden) -- see CORE_PROMOTER_ARGS above.
             low_confidence_extra_args = args.low_confidence_args
             if head == "profile":
-                low_confidence_extra_args += " " + INR_COMPENDIUM_ARGS
+                low_confidence_extra_args += " " + CORE_PROMOTER_ARGS
             low_confidence_cmd = (
                 f"{run_prefix} {LOW_CONFIDENCE_SCRIPT} -e {exp_id} --head {head} -v"
                 f"{min_trim_flag}{tag_flag} {low_confidence_extra_args}"
+            )
+            n_steps = 6 if head == "profile" else 5
+            tier_block = (
+                f'echo "=== [6/6] tier_core_promoter_hits.py ==="; '
+                f"{run_prefix} {TIER_SCRIPT} -e {exp_id} -v{min_trim_flag}{tag_flag}"
+                if head == "profile" else ""
             )
 
             sbatch_script = textwrap.dedent(f"""\
@@ -341,20 +351,22 @@ def main():
 
                 mamba activate "${{PROCAP_ATLAS_ENV:-procap-atlas}}"
 
-                echo "=== [1/5] extract_regions_bpnet.py (rebuilds regions.npz only if missing/corrupt) ==="
+                echo "=== [1/{n_steps}] extract_regions_bpnet.py (rebuilds regions.npz only if missing/corrupt) ==="
                 {extract_regions_cmd}
 
-                echo "=== [2/5] filter_repeat_density.py ==="
+                echo "=== [2/{n_steps}] filter_repeat_density.py ==="
                 {repeat_density_cmd}
 
-                echo "=== [3/5] report_bpnet.py (baseline pass, for --seqlet-low-similarity-only scoping) ==="
+                echo "=== [3/{n_steps}] report_bpnet.py (baseline pass, for --seqlet-low-similarity-only scoping) ==="
                 {report_cmd}
 
-                echo "=== [4/5] filter_low_confidence_hits.py ==="
+                echo "=== [4/{n_steps}] filter_low_confidence_hits.py ==="
                 {low_confidence_cmd}
 
-                echo "=== [5/5] report_bpnet.py (final pass) ==="
+                echo "=== [5/{n_steps}] report_bpnet.py (final pass) ==="
                 {report_cmd}
+
+                {tier_block}
             """)
 
             if args.dry_run:

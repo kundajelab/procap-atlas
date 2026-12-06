@@ -1,0 +1,167 @@
+{
+  "description": "Per-element logistic models of PRO-cap positioning for core-promoter motif hits (src/bpnet/hitcall/fit_core_promoter_tiers.py); weights apply to standardised features, intercept first. Tiers: tier_kind 'probability' = minimum model probability (TATA; transfers across experiments in leave-one-experiment-out calibration), 'rank' = maximum within-motif rank fraction (TA-Inr, CA-Inr).",
+  "source": "/oak/stanford/groups/akundaje/ayhe/procap-atlas/figures/bpnet/hitcall_diagnostics/core_promoter_precision/core_promoter_hits.parquet",
+  "l2": 1.0,
+  "clusters": {
+    "ProCap_TBP_0": "TATA",
+    "ProCap_PRDM14_0": "TA-Inr",
+    "ProCap_NACC2_0": "CA-Inr",
+    "ProCap_SRY_0": "CA-Inr"
+  },
+  "elements": {
+    "TATA": {
+      "features": [
+        "log_coef_global",
+        "log_coef",
+        "hit_similarity",
+        "log_importance",
+        "dist_centre"
+      ],
+      "mean": [
+        -9.765089733265032,
+        -0.3003881000302865,
+        0.8363880074141088,
+        -2.6985102550852256,
+        296.0717421443325
+      ],
+      "sd": [
+        1.6341211460284304,
+        1.5944046547314759,
+        0.05768027763333964,
+        0.5585907818810156,
+        133.52488285655267
+      ],
+      "weights": [
+        -3.7800683904049026,
+        -0.6756278325537747,
+        0.620382934547394,
+        0.3637349238651296,
+        0.6838021785409468,
+        -0.4890755134629835
+      ],
+      "tier_kind": "probability",
+      "tiers": {
+        "high": 0.5,
+        "broad": 0.3
+      },
+      "n_hits": 1490198,
+      "n_motifs": 12,
+      "experiments": [
+        "ENCSR008TSD",
+        "ENCSR015HKC",
+        "ENCSR046BCI",
+        "ENCSR062QYF",
+        "ENCSR065NDB",
+        "ENCSR074XOP",
+        "ENCSR118KGX",
+        "ENCSR220XSM",
+        "ENCSR305RPP",
+        "ENCSR636RVF",
+        "ENCSR756CCD"
+      ]
+    },
+    "TA-Inr": {
+      "features": [
+        "log_coef_global",
+        "log_coef",
+        "hit_similarity",
+        "log_importance",
+        "dist_centre"
+      ],
+      "mean": [
+        -10.505113861782796,
+        -0.946811266305146,
+        0.8212299895407529,
+        -2.906118383849404,
+        278.34768391163
+      ],
+      "sd": [
+        1.6284556362516183,
+        1.5765369209637536,
+        0.05650628163296822,
+        0.54712087043294,
+        134.06078599484812
+      ],
+      "weights": [
+        -3.510636856614458,
+        -0.1588220988436582,
+        0.497820756930226,
+        0.4734337338523291,
+        0.36209101198800053,
+        -0.5077420499683276
+      ],
+      "tier_kind": "rank",
+      "tiers": {
+        "high": 0.02,
+        "broad": 0.2
+      },
+      "n_hits": 2211293,
+      "n_motifs": 14,
+      "experiments": [
+        "ENCSR008TSD",
+        "ENCSR015HKC",
+        "ENCSR046BCI",
+        "ENCSR062QYF",
+        "ENCSR065NDB",
+        "ENCSR074XOP",
+        "ENCSR118KGX",
+        "ENCSR220XSM",
+        "ENCSR305RPP",
+        "ENCSR636RVF",
+        "ENCSR756CCD"
+      ]
+    },
+    "CA-Inr": {
+      "features": [
+        "log_coef_global",
+        "log_coef",
+        "hit_similarity",
+        "log_importance",
+        "dist_centre"
+      ],
+      "mean": [
+        -10.216415975030644,
+        -0.4722666044675307,
+        0.8491356486875586,
+        -2.9715242889335696,
+        242.4518023653482
+      ],
+      "sd": [
+        2.1851581740404526,
+        2.0249585137525568,
+        0.06445052755202071,
+        0.7214715685103286,
+        147.6979286115438
+      ],
+      "weights": [
+        -2.1249531045955936,
+        0.005497214423368302,
+        0.3605434895247191,
+        0.2865514233423865,
+        0.6291357034487798,
+        -0.4130617283120293
+      ],
+      "tier_kind": "rank",
+      "tiers": {
+        "high": 0.02,
+        "mid": 0.05,
+        "broad": 0.3
+      },
+      "n_hits": 3096542,
+      "n_motifs": 14,
+      "experiments": [
+        "ENCSR008TSD",
+        "ENCSR015HKC",
+        "ENCSR046BCI",
+        "ENCSR062QYF",
+        "ENCSR065NDB",
+        "ENCSR074XOP",
+        "ENCSR118KGX",
+        "ENCSR220XSM",
+        "ENCSR305RPP",
+        "ENCSR636RVF",
+        "ENCSR756CCD"
+      ]
+    }
+  }
+}

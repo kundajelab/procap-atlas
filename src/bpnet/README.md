@@ -1445,8 +1445,9 @@ ENCSR074XOP and ENCSR636RVF (13% of TATA motifs failed), and 24% of TA-Inr
 motifs (66 of 279, 3.9M hits; 28 of 190 experiments lost TA-Inr entirely),
 including sites positioned at the expected offset from initiation.
 Core-promoter elements are judged by position instead
-(`diagnose_motif_initiation.py`, `diagnose_hit_score_strata.py`). Exempt motifs
-still go through `filter_low_confidence_hits.py`. The exemption reads
+(`diagnose_motif_initiation.py`, `diagnose_hit_score_strata.py`) and ranked
+by `tier_core_promoter_hits.py` (see Core-promoter tiers below); except
+`ProCap_NACC2_2`, they also skip `filter_low_confidence_hits.py`. The exemption reads
 `motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
 (`--exempt-mapping-tsv` to override) and stops with an error if it's missing:
 
@@ -1497,11 +1498,12 @@ a slightly different template width than was actually used to call hits.
 `extract_regions_bpnet.py` (rebuilds `regions.npz` only if missing/corrupt,
 without recalling hits) -> `filter_repeat_density.py` -> `report_bpnet.py`
 (baseline, needed for `--seqlet-low-similarity-only`'s scoping) ->
-`filter_low_confidence_hits.py` -> `report_bpnet.py` (final) is the whole
-locked-in post-hoc pipeline, and all five stages are fully self-contained
+`filter_low_confidence_hits.py` -> `report_bpnet.py` (final) ->
+`tier_core_promoter_hits.py` (profile head only) is the whole locked-in
+post-hoc pipeline, and all six stages are fully self-contained
 per experiment (each only ever reads/writes that one experiment's own
 files) and individually fast. `launch_post_hoc_pipeline.py` consolidates
-them into one SLURM job per experiment that runs all five in sequence, so
+them into one SLURM job per experiment that runs them in sequence, so
 there's no need to submit each stage separately and wait for it to finish
 across the whole atlas before starting the next one:
 
@@ -1509,33 +1511,71 @@ across the whole atlas before starting the next one:
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --dry-run
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --low-confidence-args '--score-column hit_seqlet_confidence --seqlet-low-similarity-only --seqlet-similarity-threshold 0.85'
-python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6 --force  # reprocess with INR_COMPENDIUM_ARGS added below
+python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6 --force  # reprocess with the core-promoter settings below
 ```
 
-For profile head only, `filter_low_confidence_hits.py` also always gets
-`--seqlet-compendium-clusters` for the Initiator's ENCODE MotifCompendium v30
-clusters: CA-Inr `ProCap_NACC2_0` (CTG/CAG, v30 index 4), `ProCap_SRY_0`
-(TCAGT, index 18) and `ProCap_NACC2_2` (TG/CA, index 210), and TA-Inr
-`ProCap_PRDM14_0` (TAA, index 20), resolved through
-`motifcompendium/encode_v30_procap/motifcompendium_profile_pattern_to_cluster.tsv`
-(`INR_COMPENDIUM_ARGS`). These replace a list of 8 integer cluster ids
-that had gone stale when the profile compendium was rebuilt: runs before
-2026-11-30 applied this filter to NFY, NRF1 and TBP instead of the Initiator. The
-filter is independent of
-`--low-confidence-args`, so overriding that flag for an unrelated reason
-(e.g. a different `--seqlet-similarity-threshold`) can't silently drop CA-Inr
-coverage. This exists because `cwm_similarity` is structurally blind to
-CA-Inr's overcalling (~4bp trimmed core scores >0.9 regardless of real
-background contamination), so `--seqlet-low-similarity-only`'s QC-failure
-scoping never brings it into scope at any threshold, and neither
-`lookup_compendium_cluster.py`'s automatic JASPAR-based identity check nor
-`diagnose_background_energy_ratio.py`'s identity-agnostic elbow detection
-reliably substitutes for it (see `filter_low_confidence_hits.py`'s module
-docstring). Count head is untouched: these cluster ids come from
-`motifcompendium_profile_pattern_to_cluster.tsv` specifically and would be
-meaningless -- or wrongly matched to an unrelated motif -- against count
-head's separate clustering. Already-complete experiments need `--force` to
-be reprocessed with this added.
+For profile head only, the core-promoter motifs are handled separately from
+`--low-confidence-args`, so overriding that flag can't change them
+(`CORE_PROMOTER_ARGS`, resolved through
+`motifcompendium/encode_v30_procap/motifcompendium_profile_pattern_to_cluster.tsv`):
+
+- TATA `ProCap_TBP_0`, TA-Inr `ProCap_PRDM14_0` (TAA, v30 index 20) and CA-Inr
+  `ProCap_NACC2_0` (CTG/CAG, index 4) and `ProCap_SRY_0` (TCAGT, index 18) get
+  `--exclude-compendium-clusters`: the corroboration floor never touches them.
+  Their hits are ranked and tiered by `tier_core_promoter_hits.py` (step 6).
+  Judged against PRO-cap, a score ranking beats the corroboration filter for
+  these motifs, and on top of the ranking the filter removed positioned TA-Inr
+  hits (14-21% of the real ones) without raising precision.
+- `ProCap_NACC2_2` (TG/CA, index 210) still gets the floor
+  (`--seqlet-compendium-clusters`) and is not tiered. All 9 of its local motifs
+  are negative-attribution patterns with 113-823 seqlets, and its hits are
+  positioned at chance.
+
+Runs before 2026-11-30 applied the Initiator corroboration filter to NFY, NRF1
+and TBP instead, through a stale list of integer cluster ids. Count head is
+untouched: the clusters come from the profile-head mapping. Already-complete
+experiments need `--force` to be reprocessed with these settings.
+
+#### Core-promoter tiers
+
+`tier_core_promoter_hits.py` adds columns to `hits_filtered.tsv` for the
+tiered core-promoter motifs and drops nothing. Other motifs get nulls:
+
+| column | meaning |
+|---|---|
+| `core_element` | TATA, TA-Inr or CA-Inr |
+| `core_score`, `core_prob` | the element's logistic model: log-odds and probability that initiation sits at the seqlet-defined position |
+| `core_rank` | within-motif rank fraction of `core_score` (smaller is better) |
+| `core_tier` | `high`, `mid`, `broad` or `none` |
+
+The models are fixed in `configs/core_promoter_tiers.json`. They are fitted by
+`fit_core_promoter_tiers.py` on `diagnose_core_promoter_precision.py`'s
+per-hit table (11 experiments' `hits_dedensified.tsv`). Features are log
+`hit_coefficient_global`, log `hit_coefficient`, `hit_similarity`, log
+`hit_importance` and distance from the region centre. Tiers:
+
+| element | high | mid | broad |
+|---|---|---|---|
+| TATA | probability >= 0.5 | | probability >= 0.3 |
+| TA-Inr | top 2% of motif | | top 20% |
+| CA-Inr | top 2% | top 5% | top 30% |
+
+TATA uses probability floors because its hit count per motif varies about
+200-fold between experiments (1.2k-260k). A rank fraction there keeps mostly
+noise in heavily overcalled experiments and drops most real sites in the
+others. Held out by experiment (`calibrate_core_promoter_probability.py`),
+probability >= 0.3 gives 44-65% precision in every experiment, against 9-86%
+for the top 10%. The TA-Inr probability is overconfident in some held-out
+experiments, and rank cutoffs vary less across experiments for both Inr
+elements, so those stay rank-based. Precision here is the chance-corrected
+share of hits whose local PRO-cap reads peak in the seqlet-defined window
+(`diagnose_hit_score_strata.py`). The seqlet ceiling is ~40-50% for TATA,
+68-96% for TA-Inr and 85-92% for CA-Inr.
+
+```bash
+python src/bpnet/hitcall/fit_core_promoter_tiers.py                       # refit configs/core_promoter_tiers.json
+python src/bpnet/hitcall/tier_core_promoter_hits.py -e ENCSR074XOP --min-trim-len 6 -v
+```
 
 Jobs are submitted with `--requeue` (the default `--partition` includes
 `owners`, which is preemptible -- `normal`/`akundaje`/`gpu` are not), which
@@ -1739,6 +1779,23 @@ interpretations against the peak window and prints which one it inferred.
 violin plot (the core-promoter spacing-syntax view: TATA at -25 to -30, Inr at
 0); pass an explicit `--motifs` subset for anything paper-facing, since
 plotting every motif is unreadable.
+
+Core-promoter precision and tiers, all judged by PRO-cap positioning against
+the motif's seqlet-defined initiation window (reads only evaluate):
+
+```bash
+python src/bpnet/hitcall/diagnose_hit_score_strata.py --spec ENCSR074XOP:pos_patterns.pattern_12:TATA --stages dedensified final
+python src/bpnet/hitcall/calibrate_core_promoter_cutoff.py           # per-cluster decile cutoffs, held out
+python src/bpnet/hitcall/diagnose_core_promoter_precision.py -e ENCSR074XOP -e ENCSR008TSD   # per-hit table, fine cutoffs, logistic model, TATA-Inr pairing
+python src/bpnet/hitcall/calibrate_core_promoter_probability.py      # leave-one-experiment-out calibration of the tier model
+python src/bpnet/hitcall/dump_core_promoter_qc.py                    # QC metrics + metaplots, every core motif and cutoff
+```
+
+`dump_core_promoter_qc.py` writes
+`figures/bpnet/hitcall_diagnostics/core_promoter_qc/`: `qc_metrics.tsv` (per
+experiment, motif and set: seqlets, all hits, top 1-50% by model and by
+`hit_coefficient_global`, and model probability >= 0.2-0.7), `mean_profiles.tsv.gz`
+and one metaplot per motif in `metaplots/`.
 
 Is a suspicious hit set real? These two answer it with evidence that is not
 downstream of Fi-NeMo's own thresholding:
