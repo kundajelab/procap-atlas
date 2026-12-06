@@ -50,7 +50,8 @@ from diagnose_motif_initiation import (
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 OUT_DIR = REPO_ROOT / "figures" / "bpnet" / "hitcall_diagnostics" / "hit_score_strata"
 SCORES = ["hit_coefficient", "hit_coefficient_global", "hit_similarity", "hit_importance"]
-STAGES = [("raw", "hits_unique.tsv"), ("final", "hits_filtered.tsv")]
+STAGE_FILES = {"raw": "hits_unique.tsv", "dedensified": "hits_dedensified.tsv",
+               "confidence-filtered": "hits_confidence_filtered.tsv", "final": "hits_filtered.tsv"}
 # Validated categorical slots 1-4; light-surface contrast warnings are relieved by
 # markers, direct labels and the TSV table view
 SCORE_COLORS = dict(zip(SCORES, ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]))
@@ -99,12 +100,17 @@ def stats(has, pos, chance):
 
 
 def main():
+    global OUT_DIR
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--spec", action="append", required=True, metavar="EXP:MOTIF:LABEL")
     parser.add_argument("--head", default="profile", choices=["profile", "count"])
     parser.add_argument("--min-trim-len", type=int, default=6)
     parser.add_argument("--output-tag", default=None)
+    parser.add_argument("--stages", nargs="+", default=["raw", "final"], choices=list(STAGE_FILES))
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--no-plot", action="store_true")
     args = parser.parse_args()
+    OUT_DIR = args.out_dir
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     half_of = fold_half(REPO_ROOT / "configs" / "chrom_splits.yaml")
 
@@ -118,7 +124,7 @@ def main():
         qc = read_tsv(d / "peaks_qc.tsv").select("peak_id", "chr", "peak_region_start").with_row_index("row")
         print(f"{e}: loading PRO-cap signal for {qc.height:,} regions", flush=True)
         signal = load_region_signal(e, qc["peak_region_start"].to_list(), qc["chr"].to_list())
-        stage_tabs = {st: read_tsv(d / f) for st, f in STAGES}
+        stage_tabs = {st: read_tsv(d / STAGE_FILES[st]) for st in args.stages}
         for m, lab in motifs:
             ch, centre = seqlet_window(signal, instances(modisco_seqlets(e, args.head, m, qc), m, qc))
             for st, tab in stage_tabs.items():
@@ -145,6 +151,9 @@ def main():
                 panels.append((e, lab, m, st, inst.height, curves, stats(has, pos, chance)["precision"]))
                 print(f"  {e} {lab} {st}: {inst.height:,} hits, overall precision {stats(has, pos, chance)['precision']}", flush=True)
     pl.DataFrame(rows).write_csv(OUT_DIR / "hit_score_strata.tsv", separator="\t")
+    if args.no_plot:
+        print(f"Wrote {OUT_DIR}")
+        return
 
     fig, axes = plt.subplots(len(panels) // 2 + len(panels) % 2, 2, figsize=(10, 2.6 * (len(panels) // 2 + len(panels) % 2)),
                              squeeze=False, sharex=True)

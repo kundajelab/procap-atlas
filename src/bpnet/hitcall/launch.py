@@ -105,6 +105,12 @@ def main():
         metavar="ID",
         help="only these experiment(s); repeatable (default: every experiment in the config)",
     )
+    parser.add_argument(
+        "--bundle-heads",
+        action="store_true",
+        help="submit one job per experiment that calls its pending heads in turn, "
+             "instead of one job per (experiment, head)",
+    )
     args = parser.parse_args()
 
     heads = args.head if args.head is not None else ["profile"]
@@ -131,6 +137,7 @@ def main():
     log_dir.mkdir(parents=True, exist_ok=True)
 
     submitted = 0
+    pending = []
     skipped_done = 0
     skipped_no_modisco_h5 = 0
     skipped_no_trim_floor = 0
@@ -193,50 +200,67 @@ def main():
             if trim_coords is not None:
                 call_hits_cmd += f" --cwm-trim-coords {trim_coords}"
             call_hits_cmd += f" {args.call_hits_args}"
+            pending.append((exp_id, head, job_name, call_hits_cmd))
 
-            sbatch_script = textwrap.dedent(f"""\
-                #!/bin/bash -l
-                #SBATCH --job-name={job_name}
-                #SBATCH --ntasks=1
-                #SBATCH --ntasks-per-node=1
-                #SBATCH --nodes=1
-                #SBATCH --gpus=1
-                #SBATCH -C {args.gpus}
-                #SBATCH --cpus-per-task={args.cpus_per_task}
-                #SBATCH --mem={args.mem}
-                #SBATCH --partition={args.partition}
-                #SBATCH --time={args.time}
-                #SBATCH --output={log_dir}/{job_name}.out
-                #SBATCH --error={log_dir}/{job_name}.err
+    # One job per (experiment, head), or with --bundle-heads one per experiment
+    # running its pending heads in turn (single heads can take only 5-10 min)
+    groups = {}
+    for exp_id, head, job_name, cmd in pending:
+        key = exp_id if args.bundle_heads else (exp_id, head)
+        groups.setdefault(key, []).append((head, job_name, cmd))
+    for key, items in groups.items():
+        if len(items) == 1:
+            job_name = items[0][1]
+        else:
+            job_name = f"bpnet_hitcall_{key}_{'+'.join(h for h, _, _ in items)}_bundle"
+        body = "\n".join(
+            f'echo "=== {h} $(date)"; {cmd} || status=1' for h, _, cmd in items
+        )
+        sbatch_script = textwrap.dedent(f"""\
+            #!/bin/bash -l
+            #SBATCH --job-name={job_name}
+            #SBATCH --ntasks=1
+            #SBATCH --ntasks-per-node=1
+            #SBATCH --nodes=1
+            #SBATCH --gpus=1
+            #SBATCH -C {args.gpus}
+            #SBATCH --cpus-per-task={args.cpus_per_task}
+            #SBATCH --mem={args.mem}
+            #SBATCH --partition={args.partition}
+            #SBATCH --time={args.time}
+            #SBATCH --output={log_dir}/{job_name}.out
+            #SBATCH --error={log_dir}/{job_name}.err
 
-                ml biology
-                ml htslib
+            ml biology
+            ml htslib
 
-                mamba activate "${{PROCAP_ATLAS_ENV:-procap-atlas}}"
-                # Unbuffered, so a stall shows up as a log that stops advancing
-                export PYTHONUNBUFFERED=1
-                echo "=== $SLURM_JOB_ID on $(hostname) $(date)"
-                nvidia-smi -L
-                {call_hits_cmd}
-            """)
+            mamba activate "${{PROCAP_ATLAS_ENV:-procap-atlas}}"
+            # Unbuffered, so a stall shows up as a log that stops advancing
+            export PYTHONUNBUFFERED=1
+            echo "=== $SLURM_JOB_ID on $(hostname) $(date)"
+            nvidia-smi -L
+            status=0
+            {{body}}
+            exit $status
+        """).replace("{body}", body)
 
-            if args.dry_run:
-                print(f"--- {job_name} ---")
-                print(sbatch_script)
-                submitted += 1
-                continue
+        if args.dry_run:
+            print(f"--- {job_name} ---")
+            print(sbatch_script)
+            submitted += len(items)
+            continue
 
-            result = subprocess.run(
-                ["sbatch"], input=sbatch_script, capture_output=True, text=True
+        result = subprocess.run(
+            ["sbatch"], input=sbatch_script, capture_output=True, text=True
+        )
+        if result.returncode == 0:
+            print(f"{job_name}: {result.stdout.strip()}")
+            submitted += len(items)
+        else:
+            print(
+                f"ERROR submitting {job_name}: {result.stderr.strip()}",
+                file=sys.stderr,
             )
-            if result.returncode == 0:
-                print(f"{job_name}: {result.stdout.strip()}")
-                submitted += 1
-            else:
-                print(
-                    f"ERROR submitting {job_name}: {result.stderr.strip()}",
-                    file=sys.stderr,
-                )
 
     action = "Would submit" if args.dry_run else "Submitted"
     total = len(experiments) * len(heads)
