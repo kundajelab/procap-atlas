@@ -24,8 +24,10 @@ hit gets the model's probability and its rank within its own local motif
            the probability transfers (leave-one-experiment-out,
            calibrate_core_promoter_probability.py): held out, >= 0.3 gives
            44-65% precision in every experiment.
-  TA-Inr   by rank: high <= 2%, broad <= 20% (its probability is
-           overconfident in some held-out experiments)
+  TA-Inr   by rank: high <= 2%, broad <= 5% (its probability is
+           overconfident in some held-out experiments, and probability
+           floors only trade precision for real sites along the same curve
+           atlas-wide; top 20% was ~9% precision held out)
   CA-Inr   by rank: high <= 2%, mid <= 5%, broad <= 30%
 
 Anything else is "none".

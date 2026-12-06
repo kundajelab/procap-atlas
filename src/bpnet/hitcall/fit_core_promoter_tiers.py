@@ -34,9 +34,11 @@ CLUSTERS = {"ProCap_TBP_0": "TATA", "ProCap_PRDM14_0": "TA-Inr",
 # per motif vary ~200-fold, so a rank fraction does not. TA-Inr and CA-Inr
 # tiers are within-motif rank fractions: TA-Inr's probability is
 # overconfident in some held-out experiments, and rank cutoffs vary less
-# across experiments for both.
+# across experiments for both. TA-Inr broad is the top 5%, not 20%: across
+# the atlas (dump_core_promoter_qc.py, 208 held-out experiments) the top 20%
+# had ~9% median precision, the top 5% ~25% while keeping ~70% of real sites.
 TIERS = {"TATA": ("probability", {"high": 0.5, "broad": 0.3}),
-         "TA-Inr": ("rank", {"high": 0.02, "broad": 0.20}),
+         "TA-Inr": ("rank", {"high": 0.02, "broad": 0.05}),
          "CA-Inr": ("rank", {"high": 0.02, "mid": 0.05, "broad": 0.30})}
 
 

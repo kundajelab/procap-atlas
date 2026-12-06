@@ -1557,7 +1557,7 @@ per-hit table (11 experiments' `hits_dedensified.tsv`). Features are log
 | element | high | mid | broad |
 |---|---|---|---|
 | TATA | probability >= 0.5 | | probability >= 0.3 |
-| TA-Inr | top 2% of motif | | top 20% |
+| TA-Inr | top 2% of motif | | top 5% |
 | CA-Inr | top 2% | top 5% | top 30% |
 
 TATA uses probability floors because its hit count per motif varies about
@@ -1571,6 +1571,18 @@ elements, so those stay rank-based. Precision here is the chance-corrected
 share of hits whose local PRO-cap reads peak in the seqlet-defined window
 (`diagnose_hit_score_strata.py`). The seqlet ceiling is ~40-50% for TATA,
 68-96% for TA-Inr and 85-92% for CA-Inr.
+
+Atlas-wide check (`dump_core_promoter_qc.py` on all 219 experiments with v30
+core-promoter motifs; 208 not used in the fit; median precision across
+motifs, 10th-90th percentile): TATA high 66% (51-80), broad 53% (38-65); CA-Inr
+high 86% (68-92), mid 73% (54-81), broad 34% (20-42), all as in training.
+TA-Inr is weaker held out: high 39% (12-59) against 52% in training, and the
+original broad tier (top 20%) was ~9%, so broad is now the top 5% (25%,
+keeping ~70% of real sites). Probability floors did not help TA-Inr (p >= 0.3
+matches the top 2%; p >= 0.2 against the top 5% is +4 points precision, -11
+points real sites kept), and precision falls with an experiment's TA-Inr hit
+count under either kind (Spearman -0.4 to -0.5). The weakest fifth of TA-Inr
+motifs (by seqlet precision) reach only 9-17% at any cutoff.
 
 ```bash
 python src/bpnet/hitcall/fit_core_promoter_tiers.py                       # refit configs/core_promoter_tiers.json

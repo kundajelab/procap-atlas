@@ -83,7 +83,7 @@ def test_shipped_config_matches_requested_tiers():
     assert cfg["elements"]["TATA"]["tier_kind"] == "probability"
     assert cfg["elements"]["TATA"]["tiers"] == {"high": 0.5, "broad": 0.3}
     assert cfg["elements"]["TA-Inr"]["tier_kind"] == cfg["elements"]["CA-Inr"]["tier_kind"] == "rank"
-    assert cfg["elements"]["TA-Inr"]["tiers"] == {"high": 0.02, "broad": 0.20}
+    assert cfg["elements"]["TA-Inr"]["tiers"] == {"high": 0.02, "broad": 0.05}
     assert cfg["elements"]["CA-Inr"]["tiers"] == {"high": 0.02, "mid": 0.05, "broad": 0.30}
     assert "ProCap_NACC2_2" not in cfg["clusters"]
     for el in cfg["elements"].values():
