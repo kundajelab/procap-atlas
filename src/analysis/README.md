@@ -1036,7 +1036,8 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
     --n-profile 3 --n-restricted 14 --with-metaplots --metaplot-min-trim-len 6 \
     --metaplot-mapping-tsv "$MC/motifcompendium_{head}_pattern_to_cluster.tsv" \
     --metaplot-cache-dir $FIG/metaplot_cache \
-    --preprint-layout configs/figure2_preprint_layout.tsv --out-stem $FIG/figure2_count_mixed
+    --preprint-layout configs/figure2_preprint_layout.tsv --preprint-plain-headers \
+    --out-stem $FIG/figure2_count_mixed
 # -> figure2_count_mixed_abc_preprint_layout.{pdf,png}
 ```
 
@@ -1047,6 +1048,13 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
   are kept.
 - Which cluster goes in which slot is the `preprint_slot` column of
   `configs/figure2_v30_exemplars.tsv`.
+- The paper uses the merged CWMs (`*_cluster_averages_mixed.h5`, v30's own
+  CWM pooled over both heads), as in the command above. The head-specific
+  h5s are per-head rebuilds. With the merged ones the preprint headers'
+  "(Profile CWMs)"/"(Count CWMs)" no longer describe the logos, so add
+  `--preprint-plain-headers` to drop them (the metaplots stay head-specific).
+- The preprint's one-off widths (TA-Inr metaplot 68.22 pt, TATA/TA-Inr logos
+  80.26 pt) are normalised to the standard 64.53 / 80.66 pt.
 - Logos fill their box: every position across the width, the tallest stack
   to the top. Metaplots use a symmetric y-axis, so the zero line sits
   mid-box. There are no `n=` annotations.

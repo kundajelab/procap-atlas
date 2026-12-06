@@ -1,10 +1,11 @@
 # Figure 2a-c geometry of preprint v1 (preprint/v1/procap_atlas.pdf, ./fig/procap-atlas-02.pdf artboard, 524.07 x 556.77 pt),
 # read from the artboard's clip rectangles and text matrices. Points; x from the artboard's left, y from its top;
 # label_baseline is the 7 pt label's baseline. Used by plot_figure2.py --preprint-layout; slot is the preprint v1 label.
+# Normalised: the preprint's TA-Inr metaplot (94.46, 68.22 wide) and TATA/TA-Inr logos (80.26 wide) were one-offs; set to the standard 64.53 / 80.66.
 slot	band	label_x	label_baseline	logo_x	logo_top	logo_w	logo_h	metaplot_x	metaplot_top	metaplot_w	metaplot_h
 CA-Inr	profile	1.64	42.79	1.74	37.03	80.66	22.06	98.15	37.03	64.53	22.06
-TATA	profile	1.64	77.03	1.74	72.32	80.26	22.06	98.15	72.32	64.53	22.06
-TA-Inr	profile	1.64	114.35	1.74	107.61	80.26	22.06	94.46	107.61	68.22	22.06
+TATA	profile	1.64	77.03	1.74	72.32	80.66	22.06	98.15	72.32	64.53	22.06
+TA-Inr	profile	1.64	114.35	1.74	107.61	80.66	22.06	98.15	107.61	64.53	22.06
 SP/KLF	ubiquitous	187.05	7.98	187.26	1.74	80.66	22.06	284.85	1.74	64.53	22.06
 NFY	ubiquitous	187.05	42.21	187.26	37.03	80.66	22.06	284.85	37.03	64.53	22.06
 ATF1	ubiquitous	187.05	79.54	187.26	72.32	80.66	22.06	284.85	72.32	64.53	22.06

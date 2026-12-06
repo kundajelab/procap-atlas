@@ -968,7 +968,7 @@ def preprint_caption(r, band: str) -> str:
 def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwargs,
                           metaplot_config, metaplot_window=200, metaplot_bin_size=5,
                           metaplot_min_trim_len=None, mapping_tsv=None,
-                          metaplot_cache_dir=None) -> list[str]:
+                          metaplot_cache_dir=None, plain_headers=False) -> list[str]:
     """Figure 2a-c with every logo, metaplot, label, header and rule at its
     preprint v1 position and size, on a canvas the size of the preprint
     artboard, so the PDF pastes in place over the existing figure.
@@ -979,7 +979,9 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
     symmetric y-axis so the zero line sits mid-box. A label keeps its
     preprint position unless this logo's glyphs would run into it there, in
     which case it is raised just clear of them. Text is Helvetica (PDF core
-    font), editable.
+    font), editable. plain_headers drops the headers' "(Profile CWMs)" /
+    "(Count CWMs)", for logos drawn from merged (both-head) CWMs; the
+    shorter text is centred in its box, as the preprint's headers are.
     """
     import logomaker
     from matplotlib.lines import Line2D
@@ -1009,8 +1011,12 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
                                      facecolor=PREPRINT_HEADER_FILL, transform=fig.transFigure))
             fig.text(1.74 / W, 1 - lb / H, letter, fontsize=PREPRINT_LETTER_PT, fontweight="bold",
                      color=PREPRINT_INK, va="baseline", ha="left")
-            fig.text(tx / W, 1 - tb / H, text, fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK,
-                     va="baseline", ha="left")
+            if plain_headers:
+                fig.text((bx + bw / 2) / W, 1 - tb / H, re.sub(r"\s*\([^)]*CWMs\)", "", text),
+                         fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK, va="baseline", ha="center")
+            else:
+                fig.text(tx / W, 1 - tb / H, text, fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK,
+                         va="baseline", ha="left")
 
         for band, rows, h5_path, head in bands:
             if rows is None or not len(rows):
@@ -1374,6 +1380,11 @@ def main():
              "preprint artboard, to {out-stem}_abc_preprint_layout.{pdf,png}. Exemplar "
              "rows need a preprint_slot column (build_figure2_v30_exemplars.py).",
     )
+    parser.add_argument(
+        "--preprint-plain-headers", action="store_true",
+        help="with --preprint-layout: drop the headers' '(Profile CWMs)'/'(Count CWMs)', "
+             "for merged (both-head) CWMs",
+    )
     args = parser.parse_args()
 
     # Each knob keeps its manuscript default unless --presentation is set and
@@ -1561,7 +1572,8 @@ def main():
             exemplar_kwargs["trim_kwargs"], metaplot_config,
             metaplot_window=args.metaplot_window, metaplot_bin_size=args.metaplot_bin_size,
             metaplot_min_trim_len=args.metaplot_min_trim_len,
-            mapping_tsv=args.metaplot_mapping_tsv, metaplot_cache_dir=args.metaplot_cache_dir)
+            mapping_tsv=args.metaplot_mapping_tsv, metaplot_cache_dir=args.metaplot_cache_dir,
+            plain_headers=args.preprint_plain_headers)
         for path in written:
             print(f"Wrote {path}")
         return
