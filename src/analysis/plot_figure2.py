@@ -930,6 +930,165 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
     return total
 
 
+# Preprint v1 Figure 2 artboard (./fig/procap-atlas-02.pdf), in points, and the
+# panel a-c furniture on it; per-slot logo/metaplot boxes and label positions
+# are in configs/figure2_preprint_layout.tsv. All read from the preprint PDF.
+PREPRINT_ARTBOARD = (524.07, 556.77)
+PREPRINT_LABEL_PT = 7.0
+PREPRINT_LETTER_PT = 12.0
+PREPRINT_INK = "#231f20"
+PREPRINT_HEADER_FILL = "#f7eaf5"
+PREPRINT_RULE = "#808080"
+PREPRINT_HEADERS = [  # (letter, letter baseline, box top, text x, text baseline, text)
+    ("a", 11.53, 4.70, 34.26, 14.76, "Core promoter motifs (Profile CWMs)"),
+    ("b", 154.40, 145.83, 34.26, 156.00, "Ubiquitous TF motifs (Count CWMs)"),
+    ("c", 197.22, 188.65, 26.61, 198.71, "Lineage-specific TF motifs (Count CWMs)"),
+]
+PREPRINT_HEADER_BOX = (20.08, 143.19, 16.17)  # x, width, height
+PREPRINT_RULES = [((1.64, 176.11), (521.32, 176.11)), ((1.64, 138.33), (175.90, 138.33)),
+                  ((175.91, 3.12), (175.91, 138.33))]
+PREPRINT_LABEL_CLEARANCE = 0.6  # pt between a raised label's baseline and the glyph below
+PREPRINT_LABEL_MIN_BASELINE = 5.6  # pt: a 7 pt label's cap height plus a hair, so it stays on the artboard
+
+
+def preprint_caption(r, band: str) -> str:
+    """One-line preprint-style label: 'NAME' or 'NAME (GI + liver)'."""
+    name = str(r.jaspar_name)
+    if band != "restricted":
+        return name
+    parts = [p for p in str(getattr(r, "lineage", "") or "").split(",") if p and p != "nan"]
+    if not parts:
+        return name
+    if len(parts) > 3:
+        return f"{name} ({len(parts)} tissues)"
+    labels = [SHORT_GROUP_LABEL.get(p, GROUP_LABEL.get(p, p.replace("_", " "))) for p in parts]
+    return f"{name} ({' + '.join(labels)})"
+
+
+def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwargs,
+                          metaplot_config, metaplot_window=200, metaplot_bin_size=5,
+                          metaplot_min_trim_len=None, mapping_tsv=None,
+                          metaplot_cache_dir=None) -> list[str]:
+    """Figure 2a-c with every logo, metaplot, label, header and rule at its
+    preprint v1 position and size, on a canvas the size of the preprint
+    artboard, so the PDF pastes in place over the existing figure.
+
+    bands: [(band, rows, h5_path, head)], each row carrying `preprint_slot`
+    (a slot in `layout`). Logos fill their box (all positions across the
+    width, tallest stack to the top), as in the preprint; metaplots use a
+    symmetric y-axis so the zero line sits mid-box. A label keeps its
+    preprint position unless this logo's glyphs would run into it there, in
+    which case it is raised just clear of them. Text is Helvetica (PDF core
+    font), editable.
+    """
+    import logomaker
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Rectangle
+
+    sys.path.insert(0, str(REPO_ROOT / "src" / "bpnet" / "hitcall"))
+    from metaplot_motif import collect_metaplot, draw_metaplot
+
+    W, H = PREPRINT_ARTBOARD
+    slots = layout.set_index("slot")
+    rc = {"pdf.use14corefonts": True, "font.family": "sans-serif",
+          "font.sans-serif": ["Helvetica", "DejaVu Sans"], "axes.unicode_minus": False}
+    written, placed, raised = [], [], []
+    with plt.rc_context(rc):
+        fig = plt.figure(figsize=(W / 72, H / 72))
+        renderer = fig.canvas.get_renderer()
+
+        def box(x, top, w, h):
+            return [x / W, (H - top - h) / H, w / W, h / H]
+
+        for x0, y0, x1, y1 in [(a[0], a[1], b[0], b[1]) for a, b in PREPRINT_RULES]:
+            fig.add_artist(Line2D([x0 / W, x1 / W], [1 - y0 / H, 1 - y1 / H], lw=0.5,
+                                  color=PREPRINT_RULE, transform=fig.transFigure))
+        bx, bw, bh = PREPRINT_HEADER_BOX
+        for letter, lb, top, tx, tb, text in PREPRINT_HEADERS:
+            fig.add_artist(Rectangle((bx / W, (H - top - bh) / H), bw / W, bh / H, lw=0,
+                                     facecolor=PREPRINT_HEADER_FILL, transform=fig.transFigure))
+            fig.text(1.74 / W, 1 - lb / H, letter, fontsize=PREPRINT_LETTER_PT, fontweight="bold",
+                     color=PREPRINT_INK, va="baseline", ha="left")
+            fig.text(tx / W, 1 - tb / H, text, fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK,
+                     va="baseline", ha="left")
+
+        for band, rows, h5_path, head in bands:
+            if rows is None or not len(rows):
+                continue
+            for r in rows.itertuples():
+                slot = getattr(r, "preprint_slot", None)
+                if not isinstance(slot, str) or slot not in slots.index:
+                    print(f"WARNING: {r.jaspar_name} has no preprint slot ({slot!r}); skipped",
+                          file=sys.stderr)
+                    continue
+                s = slots.loc[slot]
+                posneg = getattr(r, "posneg", "pos") or "pos"
+                df = trimmed_cwm(Path(h5_path), int(r.cluster_final), posneg, **trim_kwargs,
+                                 reverse_complement=display_rc(r))
+                if df is None:
+                    print(f"WARNING: cluster {r.cluster_final} not in {h5_path}", file=sys.stderr)
+                    continue
+                ax = fig.add_axes(box(s.logo_x, s.logo_top, s.logo_w, s.logo_h))
+                logomaker.Logo(df, ax=ax, shade_below=0.0, fade_below=0.0)
+                pos_h = df.clip(lower=0).sum(axis=1).to_numpy()
+                ymin = min(0.0, float(df.clip(upper=0).sum(axis=1).min()))
+                ymax = float(pos_h.max())
+                ax.set_xlim(-0.5, len(df) - 0.5)
+                ax.set_ylim(ymin, ymax)
+                ax.set_axis_off()
+
+                # Label: preprint baseline, unless the glyphs under its span reach it
+                text = preprint_caption(r, band)
+                t = fig.text(s.label_x / W, 1 - s.label_baseline / H, text,
+                             fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK, va="baseline", ha="left")
+                width_pt = t.get_window_extent(renderer).width * 72 / fig.dpi
+                bp = s.logo_w / len(df)
+                first = int(np.floor((s.label_x - s.logo_x) / bp))
+                last = int(np.ceil((s.label_x + width_pt - s.logo_x) / bp))
+                under = pos_h[max(0, first):max(0, min(len(df), last))]
+                if len(under):
+                    glyph_top = s.logo_top + (ymax - under.max()) / (ymax - ymin) * s.logo_h
+                    if s.label_baseline > glyph_top - PREPRINT_LABEL_CLEARANCE:
+                        # Raised clear of the glyphs, but never off the artboard
+                        new = max(glyph_top - PREPRINT_LABEL_CLEARANCE, PREPRINT_LABEL_MIN_BASELINE)
+                        t.set_y(1 - new / H)
+                        note = "" if new == glyph_top - PREPRINT_LABEL_CLEARANCE else \
+                            " (top of artboard: still overlaps the logo, nudge by hand)"
+                        raised.append(f"{text} ({slot}): {s.label_baseline:.2f} -> {new:.2f}{note}")
+
+                axm = fig.add_axes(box(s.metaplot_x, s.metaplot_top, s.metaplot_w, s.metaplot_h))
+                compendium_name = f"{posneg}_patterns.{int(r.cluster_final)}"
+                row_mapping = Path(str(mapping_tsv).format(head=head)) if mapping_tsv else None
+                key = (f"{head}_{compendium_name}_{row_mapping}_w{metaplot_window}"
+                       f"_b{metaplot_bin_size}_t{metaplot_min_trim_len}")
+                try:
+                    sense, antisense, _ = cached_metaplot(
+                        metaplot_cache_dir, key, lambda: collect_metaplot(
+                            "compendium-seqlets", head, metaplot_config,
+                            compendium_motif_name=compendium_name, mapping_tsv=row_mapping,
+                            min_trim_len=metaplot_min_trim_len, window=metaplot_window,
+                            bin_size=metaplot_bin_size))
+                    if display_rc(r):
+                        sense, antisense = antisense[::-1].copy(), sense[::-1].copy()
+                    draw_metaplot(axm, sense, antisense, metaplot_window, metaplot_bin_size)
+                except SystemExit:
+                    print(f"WARNING: no metaplot signal for {r.jaspar_name}", file=sys.stderr)
+                axm.set_axis_off()
+                placed.append(slot)
+
+        empty = [sl for sl in slots.index if sl not in placed]
+        for ext in ("pdf", "png"):
+            path = f"{path_stem}.{ext}"
+            fig.savefig(path, dpi=400)  # no bbox_inches: keep the artboard
+            written.append(path)
+        plt.close(fig)
+    print(f"preprint layout: {len(placed)}/{len(slots)} slots filled"
+          + (f"; empty: {empty}" if empty else ""))
+    for line in raised:
+        print(f"  label raised clear of its logo: {line}")
+    return written
+
+
 def logo_axes_size(draw, figsize) -> tuple[float, float]:
     """(width, height) in inches of the smallest axes `draw` produces."""
     fig = plt.figure(figsize=figsize)
@@ -1208,6 +1367,13 @@ def main():
         help="also write one small transparent PDF per motif logo, unlabelled, "
              "so panel a can be rearranged freely",
     )
+    parser.add_argument(
+        "--preprint-layout", type=Path, default=None, metavar="TSV",
+        help="write only panels a-c, every logo/metaplot/label at its preprint v1 "
+             "position and size (e.g. configs/figure2_preprint_layout.tsv), on the "
+             "preprint artboard, to {out-stem}_abc_preprint_layout.{pdf,png}. Exemplar "
+             "rows need a preprint_slot column (build_figure2_v30_exemplars.py).",
+    )
     args = parser.parse_args()
 
     # Each knob keeps its manuscript default unless --presentation is set and
@@ -1381,6 +1547,24 @@ def main():
     if args.profile_exemplars and profile_rows is None:
         print(f"WARNING: {args.profile_exemplars} not found; omitting the "
               "profile row", file=sys.stderr)
+
+    if args.preprint_layout:
+        import yaml
+        with open(REPO_ROOT / "configs" / "experiment_config.yaml") as f:
+            metaplot_config = yaml.safe_load(f)
+        layout = pd.read_csv(args.preprint_layout, sep="\t", comment="#")
+        bands = [("profile", profile_rows, args.profile_h5, "profile"),
+                 ("ubiquitous", tables["ubiquitous"], h5_path, args.head),
+                 ("restricted", tables["restricted"], h5_path, args.head)]
+        written = panel_preprint_layout(
+            Path(f"{stem}_abc_preprint_layout"), layout, bands,
+            exemplar_kwargs["trim_kwargs"], metaplot_config,
+            metaplot_window=args.metaplot_window, metaplot_bin_size=args.metaplot_bin_size,
+            metaplot_min_trim_len=args.metaplot_min_trim_len,
+            mapping_tsv=args.metaplot_mapping_tsv, metaplot_cache_dir=args.metaplot_cache_dir)
+        for path in written:
+            print(f"Wrote {path}")
+        return
 
     if args.presentation:
         # Only the exemplar panel: the rarefaction and concentration panels are

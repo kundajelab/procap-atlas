@@ -48,6 +48,8 @@ def main():
             rows["lineage"] = rows["groups"].fillna("") if band == "restricted" else ""
             flags = dict(zip(want["v30_name"], want["display_rc"])) if "display_rc" in want.columns else {}
             rows["display_rc"] = rows["v30_name"].map(flags).fillna(False).astype(bool)
+            if "preprint_slot" in want.columns:  # plot_figure2.py --preprint-layout
+                rows["preprint_slot"] = rows["v30_name"].map(dict(zip(want["v30_name"], want["preprint_slot"])))
             name = "motif_exemplars_profile_core.tsv" if band == "profile" else f"motif_exemplars_count_{band}.tsv"
             rows.drop(columns=["v30_name"]).to_csv(args.fig_dir / name, sep="\t", index=False)
             if band == "profile":

@@ -1019,6 +1019,45 @@ numbers and trims to nonsense instead of raising, which is why
 `tests/test_motif_atlas_panels.py` checks that a synthetic 10bp core inside a
 50bp window trims back to 10bp.
 
+#### Preprint layout (panels a-c)
+
+`--preprint-layout configs/figure2_preprint_layout.tsv` writes only panels
+a-c, with every logo, metaplot, label, header box and rule at its preprint v1
+position and size, on a canvas the size of the preprint's Figure 2 artboard
+(`./fig/procap-atlas-02.pdf`, 524.07 x 556.77 pt). The PDF pastes in place
+over the existing figure:
+
+```bash
+python src/analysis/build_figure2_v30_exemplars.py --fig-dir $FIG   # carries preprint_slot through
+python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir $MC \
+    --modisco-h5 $MC/motifcompendium_count_cluster_averages_mixed.h5 \
+    --profile-h5 $MC/motifcompendium_profile_cluster_averages_mixed.h5 \
+    --profile-exemplars $FIG/motif_exemplars_profile_core.tsv --profile-names $FIG/profile_names.tsv \
+    --n-profile 3 --n-restricted 14 --with-metaplots --metaplot-min-trim-len 6 \
+    --metaplot-mapping-tsv "$MC/motifcompendium_{head}_pattern_to_cluster.tsv" \
+    --metaplot-cache-dir $FIG/metaplot_cache \
+    --preprint-layout configs/figure2_preprint_layout.tsv --out-stem $FIG/figure2_count_mixed
+# -> figure2_count_mixed_abc_preprint_layout.{pdf,png}
+```
+
+- The geometry was read from the preprint PDF's clip rectangles and text
+  matrices, not eyeballed. Logo boxes are 80.66 x 22.06 pt, metaplot boxes
+  64.53 x 22.06 pt (96.41 pt right of the logo), rows 35.29 pt apart, labels
+  7 pt and panel letters 12 pt bold. The per-slot hand nudges (about 1 pt)
+  are kept.
+- Which cluster goes in which slot is the `preprint_slot` column of
+  `configs/figure2_v30_exemplars.tsv`.
+- Logos fill their box: every position across the width, the tallest stack
+  to the top. Metaplots use a symmetric y-axis, so the zero line sits
+  mid-box. There are no `n=` annotations.
+- Each label keeps its preprint position unless this logo's glyphs would
+  run into it, in which case it is raised just clear. A top-row label cannot
+  go above the artboard; any overlap left there is logged ("nudge by
+  hand").
+- Text is Helvetica (PDF core font, not embedded), so it stays editable. The
+  PNG preview falls back to DejaVu Sans, which is wider, so judge text fit
+  from the PDF.
+
 #### Presentation output
 
 `--presentation` writes **only** the exemplar panel, restyled for projection,
