@@ -46,15 +46,16 @@ from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from motif_redundancy import trim_cwm  # noqa: E402
+import figure_style as fs  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MC_DIR = REPO_ROOT / "motifcompendium" / "bpnet"
 DEFAULT_DIR = REPO_ROOT / "figures" / "motif_atlas"
 
 SCHEME_STYLE = {
-    "diverse": dict(color="#1b7837", lw=1.8, ls="-", label="diverse (round-robin tissues)"),
+    "diverse": dict(color=fs.COLORS["diverse"], lw=1.8, ls="-", label="diverse (round-robin tissues)"),
     "uniform": dict(color="#777777", lw=1.2, ls="-", label="uniform (random)"),
-    "redundant": dict(color="#b2182b", lw=1.8, ls="--", label="redundant (one tissue first)"),
+    "redundant": dict(color=fs.COLORS["redundant"], lw=1.8, ls="--", label="redundant (one tissue first)"),
 }
 
 # Tissue labels as they should read in a figure, not as _biosample_groups.py
@@ -432,6 +433,59 @@ def panel_concentration(
     biosample_swap: pd.DataFrame | None = None,
     title: str = "c   Discovery is lineage-confined",
 ) -> None:
+    row, obs, d = concentration_null(draws, swap, motif_class)
+
+    bins = np.arange(d.min() - 0.5, max(d.max(), obs) + 1.5, 1.0)
+    ax.hist(d, bins=bins, color="#bbbbbb", edgecolor="white", lw=0.3,
+            label=f"degree-preserving null\n(n={len(d)} permutations)")
+    # Headroom for the legend, which sits upper-left because the null mode
+    # does. Without it the mode's bar runs into the legend text -- and the mode
+    # moves whenever the grouping changes, so this cannot be a fixed limit.
+    counts, _ = np.histogram(d, bins=bins)
+    ax.set_ylim(top=counts.max() * 1.28)
+    ax.axvline(obs, color=fs.COLORS["observed"], lw=2, zorder=5)
+    # Directly beside the line rather than on an arrow: the arrow's tail
+    # landed on the legend, which sits upper-left because the null mode does.
+    ax.text(
+        obs - 0.8, ax.get_ylim()[1] * 0.97, f"observed\n{obs}",
+        color=fs.COLORS["observed"], fontsize=8, fontweight="bold", ha="right", va="top",
+    )
+
+    # Against the swap null's own mean, not the exact Poisson-binomial
+    # expectation (8.50 -> 5.3x). Both are correct and they differ, so the
+    # label has to say which null it means or it contradicts the text.
+    null_mean = float(row["null_single_group_mean"])
+    parts = [
+        f"{obs} vs {null_mean:.1f} expected",
+        f"{obs / null_mean:.1f}× vs degree-preserving null",
+        f"p < {1.0 / (len(d) + 1):.3f}",
+        f"tissue concentration {row['swap_concentration']:.2f}",
+    ]
+    if biosample_swap is not None and len(biosample_swap):
+        brow = biosample_swap[biosample_swap["motif_class"] == motif_class]
+        if len(brow):
+            parts.append(
+                f"biosample concentration {brow.iloc[0]['swap_concentration']:.2f}"
+            )
+    # Anchored to the observed line in data coordinates, not to 0.97 of the
+    # axes: the line sits at the right edge, so an axes-fraction anchor put the
+    # last line of text underneath it.
+    ax.set_xlim(right=max(ax.get_xlim()[1], obs + 1.5))
+    ax.text(
+        obs - 1.2, 0.42, "\n".join(parts),
+        transform=ax.get_xaxis_transform(), ha="right", va="top", fontsize=7.5,
+    )
+
+    ax.set_xlabel("Motifs confined to a single tissue group")
+    ax.set_ylabel("Permutations")
+    ax.set_title(title, loc="left", fontweight="bold", fontsize=10)
+    ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+def concentration_null(draws: pd.DataFrame, swap: pd.DataFrame, motif_class: str):
+    """(swap-null row, observed single-group count, null draws), checked to be
+    from the same motif_group_concentration.py run."""
     sub = swap[swap["motif_class"] == motif_class]
     if not len(sub):
         raise ValueError(
@@ -465,51 +519,72 @@ def panel_concentration(
             "both are written together."
         )
 
+    return row, obs, d
+
+
+# Panels d-e sit in the preprint's d-e axes boxes, but use the manuscript
+# style (figure_style.py: 7/6 pt text, 0.5 pt axes) rather than the preprint's
+# 92%-scaled matplotlib defaults (9.2/8.3 pt), so d-e match a-c's 7 pt labels.
+PREPRINT_DE_AXES = {"d": (43.74, 380.90, 197.80, 145.65),   # x, top, w, h (artboard pt)
+                    "e": (317.21, 380.90, 197.80, 145.65)}
+PREPRINT_DE_LETTERS = {"d": (1.74, 383.93), "e": (281.88, 383.93)}  # x, baseline
+
+
+def preprint_de_rc() -> dict:
+    keep = ("font.", "family", "unicode", "pdf.")
+    return {k: v for k, v in fs.RC.items() if not any(t in k for t in keep)}
+
+
+def preprint_rarefaction(ax, curves: pd.DataFrame, mark_k: int = 5) -> None:
+    """Figure 2d: panel_rarefaction's curves in the manuscript style, with no
+    title (the panel letter stands alone) and the k-experiment annotation
+    above-right of its point, where the preprint has it."""
+    all_cls = curves[curves["motif_class"] == "__all__"]
+    total = float(all_cls["n_clusters_total"].iloc[0])
+    for scheme, style in SCHEME_STYLE.items():
+        sub = all_cls[all_cls["scheme"] == scheme].sort_values("k")
+        if not len(sub):
+            continue
+        ax.plot(sub["k"], sub["mean"], **{**style, "lw": style["lw"] * 0.6})
+        if {"lo", "hi"} <= set(sub.columns):
+            ax.fill_between(sub["k"], sub["lo"], sub["hi"], color=style["color"], alpha=0.13, lw=0)
+    ax.axhline(total, color="black", lw=fs.AXIS_PT, ls=":", zorder=1)
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0, top=total * 1.08)
+    ax.text(ax.get_xlim()[1], total, f" {total:.0f}", va="center", ha="left",
+            fontsize=fs.SMALL_PT, clip_on=False)
+    uni = all_cls[(all_cls["scheme"] == "uniform") & (all_cls["k"] == mark_k)]
+    if len(uni):
+        y = float(uni["mean"].iloc[0])
+        ax.plot([mark_k], [y], "o", color="#333333", ms=3, zorder=5)
+        ax.annotate(f"{mark_k} experiments\n{y / total:.0%} of lexicon", xy=(mark_k, y),
+                    xytext=(16, 4), textcoords="offset points", ha="left", va="bottom",
+                    fontsize=fs.SMALL_PT, arrowprops=dict(arrowstyle="-", lw=fs.AXIS_PT, color="#333333"))
+    ax.set_xlabel("Experiments sampled")
+    ax.set_ylabel("Motifs recovered")
+    ax.legend(loc="lower right")
+
+
+def preprint_concentration(ax, draws: pd.DataFrame, swap: pd.DataFrame,
+                           motif_class: str = "TF-matched") -> None:
+    """Figure 2e: the null histogram, the observed line and its count, and the
+    permutation p in the lower right -- the preprint's content;
+    panel_concentration's fold-change/concentration block is left out."""
+    row, obs, d = concentration_null(draws, swap, motif_class)
     bins = np.arange(d.min() - 0.5, max(d.max(), obs) + 1.5, 1.0)
-    ax.hist(d, bins=bins, color="#bbbbbb", edgecolor="white", lw=0.3,
+    ax.hist(d, bins=bins, color=fs.COLORS["null"], edgecolor="white", lw=0.3,
             label=f"degree-preserving null\n(n={len(d)} permutations)")
-    # Headroom for the legend, which sits upper-left because the null mode
-    # does. Without it the mode's bar runs into the legend text -- and the mode
-    # moves whenever the grouping changes, so this cannot be a fixed limit.
     counts, _ = np.histogram(d, bins=bins)
     ax.set_ylim(top=counts.max() * 1.28)
-    ax.axvline(obs, color="#b2182b", lw=2, zorder=5)
-    # Directly beside the line rather than on an arrow: the arrow's tail
-    # landed on the legend, which sits upper-left because the null mode does.
-    ax.text(
-        obs - 0.8, ax.get_ylim()[1] * 0.97, f"observed\n{obs}",
-        color="#b2182b", fontsize=8, fontweight="bold", ha="right", va="top",
-    )
-
-    # Against the swap null's own mean, not the exact Poisson-binomial
-    # expectation (8.50 -> 5.3x). Both are correct and they differ, so the
-    # label has to say which null it means or it contradicts the text.
-    null_mean = float(row["null_single_group_mean"])
-    parts = [
-        f"{obs} vs {null_mean:.1f} expected",
-        f"{obs / null_mean:.1f}× vs degree-preserving null",
-        f"p < {1.0 / (len(d) + 1):.3f}",
-        f"tissue concentration {row['swap_concentration']:.2f}",
-    ]
-    if biosample_swap is not None and len(biosample_swap):
-        brow = biosample_swap[biosample_swap["motif_class"] == motif_class]
-        if len(brow):
-            parts.append(
-                f"biosample concentration {brow.iloc[0]['swap_concentration']:.2f}"
-            )
-    # Anchored to the observed line in data coordinates, not to 0.97 of the
-    # axes: the line sits at the right edge, so an axes-fraction anchor put the
-    # last line of text underneath it.
+    ax.axvline(obs, color=fs.COLORS["observed"], lw=1.5, zorder=5)
     ax.set_xlim(right=max(ax.get_xlim()[1], obs + 1.5))
-    ax.text(
-        obs - 1.2, 0.42, "\n".join(parts),
-        transform=ax.get_xaxis_transform(), ha="right", va="top", fontsize=7.5,
-    )
-
+    ax.text(obs - 0.6, ax.get_ylim()[1] * 0.97, f"observed\n{obs}", color=fs.COLORS["observed"],
+            fontsize=fs.SMALL_PT, ha="right", va="top")
+    ax.text(obs - 0.6, 0.03, f"p < {1.0 / (len(d) + 1):.3f}", transform=ax.get_xaxis_transform(),
+            fontsize=fs.SMALL_PT, ha="right", va="bottom")
     ax.set_xlabel("Motifs confined to a single tissue group")
     ax.set_ylabel("Permutations")
-    ax.set_title(title, loc="left", fontweight="bold", fontsize=10)
-    ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+    ax.legend(loc="upper left")
     ax.spines[["top", "right"]].set_visible(False)
 
 
@@ -935,7 +1010,7 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
 # are in configs/figure2_preprint_layout.tsv. All read from the preprint PDF.
 PREPRINT_ARTBOARD = (524.07, 556.77)
 PREPRINT_LABEL_PT = 7.0
-PREPRINT_LETTER_PT = 12.0
+PREPRINT_LETTER_PT = fs.LETTER_PT  # 8 pt bold (was 12 in the preprint)
 PREPRINT_INK = "#231f20"
 PREPRINT_HEADER_FILL = "#f7eaf5"
 PREPRINT_RULE = "#808080"
@@ -968,7 +1043,8 @@ def preprint_caption(r, band: str) -> str:
 def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwargs,
                           metaplot_config, metaplot_window=200, metaplot_bin_size=5,
                           metaplot_min_trim_len=None, mapping_tsv=None,
-                          metaplot_cache_dir=None, plain_headers=False) -> list[str]:
+                          metaplot_cache_dir=None, plain_headers=False,
+                          de=None, full_stem: Path | None = None) -> list[str]:
     """Figure 2a-c with every logo, metaplot, label, header and rule at its
     preprint v1 position and size, on a canvas the size of the preprint
     artboard, so the PDF pastes in place over the existing figure.
@@ -982,6 +1058,10 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
     font), editable. plain_headers drops the headers' "(Profile CWMs)" /
     "(Count CWMs)", for logos drawn from merged (both-head) CWMs; the
     shorter text is centred in its box, as the preprint's headers are.
+
+    de: dict(curves, draws, swap, motif_class, mark_k). With it, panels d-e
+    are then added at their preprint positions and the whole of Figure 2
+    goes to full_stem as well; path_stem keeps a-c alone.
     """
     import logomaker
     from matplotlib.lines import Line2D
@@ -1087,6 +1167,19 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
             path = f"{path_stem}.{ext}"
             fig.savefig(path, dpi=400)  # no bbox_inches: keep the artboard
             written.append(path)
+        if de is not None and full_stem is not None:
+            with plt.rc_context(preprint_de_rc()):
+                axd = fig.add_axes(box(*PREPRINT_DE_AXES["d"]))
+                preprint_rarefaction(axd, de["curves"], de.get("mark_k", 5))
+                axe = fig.add_axes(box(*PREPRINT_DE_AXES["e"]))
+                preprint_concentration(axe, de["draws"], de["swap"], de.get("motif_class", "TF-matched"))
+            for letter, (lx, lb) in PREPRINT_DE_LETTERS.items():
+                fig.text(lx / W, 1 - lb / H, letter, fontsize=PREPRINT_LETTER_PT, fontweight="bold",
+                         color=PREPRINT_INK, va="baseline", ha="left")
+            for ext in ("pdf", "png"):
+                path = f"{full_stem}.{ext}"
+                fig.savefig(path, dpi=400)
+                written.append(path)
         plt.close(fig)
     print(f"preprint layout: {len(placed)}/{len(slots)} slots filled"
           + (f"; empty: {empty}" if empty else ""))
@@ -1375,9 +1468,10 @@ def main():
     )
     parser.add_argument(
         "--preprint-layout", type=Path, default=None, metavar="TSV",
-        help="write only panels a-c, every logo/metaplot/label at its preprint v1 "
+        help="write Figure 2 with every logo/metaplot/label at its preprint v1 "
              "position and size (e.g. configs/figure2_preprint_layout.tsv), on the "
-             "preprint artboard, to {out-stem}_abc_preprint_layout.{pdf,png}. Exemplar "
+             "preprint artboard: panels a-c to {out-stem}_abc_preprint_layout.{pdf,png} "
+             "and a-e to {out-stem}_preprint_layout.{pdf,png}. Exemplar "
              "rows need a preprint_slot column (build_figure2_v30_exemplars.py).",
     )
     parser.add_argument(
@@ -1573,7 +1667,10 @@ def main():
             metaplot_window=args.metaplot_window, metaplot_bin_size=args.metaplot_bin_size,
             metaplot_min_trim_len=args.metaplot_min_trim_len,
             mapping_tsv=args.metaplot_mapping_tsv, metaplot_cache_dir=args.metaplot_cache_dir,
-            plain_headers=args.preprint_plain_headers)
+            plain_headers=args.preprint_plain_headers,
+            de=dict(curves=tables["curves"], draws=tables["draws"], swap=tables["swap"],
+                    motif_class=args.motif_class, mark_k=args.mark_k),
+            full_stem=Path(f"{stem}_preprint_layout"))
         for path in written:
             print(f"Wrote {path}")
         return

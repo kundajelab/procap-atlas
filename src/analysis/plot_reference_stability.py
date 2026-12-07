@@ -4,6 +4,11 @@ Reads outputs from reference_stability.py and generates supplementary note panel
   - Panel A: Distribution of predicted peak strength (shuffled vs frequency inputs)
   - Panel B: Distribution of predicted total counts (shuffled vs frequency)
   - Panel C: Scatter of peak strength variation vs inter-seed attribution cosine
+  - argmax_pwm: Supplementary Notes Fig 3, information-content logo of shuffled
+    references aligned at their predicted argmax (``--pwm-half-width`` crops it)
+  - attribution_cosine: Supplementary Notes Fig 5, 2x2 histograms of inter-seed
+    and inter-fold attribution cosine (needs ``reference_stability.py
+    --attributions --inter-fold``)
 
 Usage:
     python src/analysis/plot_reference_stability.py \
@@ -11,9 +16,14 @@ Usage:
     python src/analysis/plot_reference_stability.py \
         analysis/reference_stability/ENCSR220XSM.npz \
         -o figures/reference_stability/ --format pdf
+    python src/analysis/plot_reference_stability.py \
+        figures/preprint_v2/supp_notes/data/reference_stability/ENCSR220XSM.npz \
+        -o figures/preprint_v2/supp_notes/ --format pdf png \
+        --only argmax_pwm attribution_cosine --prefix notes_
 """
 
 import argparse
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -21,6 +31,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy import stats
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(REPO_ROOT / "src" / "analysis"))
+import figure_style as fs  # noqa: E402
 
 
 SHUFFLED_COLOR = "#4C72B0"
@@ -95,44 +109,113 @@ def plot_peak_strength_distributions(data, output_dir, fmt):
     print(f"Wrote {path}")
 
 
-def plot_argmax_pwm(data, output_dir, fmt):
-    """Sequence logo of the PWM at shuffled-reference prediction argmax."""
-    pwm = data["argmax_pwm"]
+def _save(fig, output_dir, name, fmts):
+    for fmt in fmts:
+        path = output_dir / f"{name}.{fmt}"
+        fig.savefig(path, dpi=400 if fmt == "png" else None)
+        print(f"Wrote {path}")
+    plt.close(fig)
+
+
+def plot_argmax_pwm(data, output_dir, fmts, half_width=None, name="argmax_pwm"):
+    """Information-content logo of the PWM at shuffled-reference prediction argmax."""
+    import logomaker
+    import pandas as pd
+
+    pwm = np.asarray(data["argmax_pwm"], dtype=float)
     n_pwm = int(data["n_pwm"])
     half = pwm.shape[1] // 2
+    x = np.arange(pwm.shape[1]) - half
+    if half_width is not None and half_width < half:
+        keep = np.abs(x) <= half_width
+        pwm, x = pwm[:, keep], x[keep]
 
     ic = np.log2(4) + (pwm * np.log2(np.maximum(pwm, 1e-12))).sum(axis=0)
+    heights = pd.DataFrame((pwm * ic).T, columns=list("ACGT"), index=x)
 
-    fig, ax = plt.subplots(figsize=(8, 2))
-    x = np.arange(pwm.shape[1]) - half
-    colors = {"A": "#009E73", "C": "#0072B2", "G": "#F0E442", "T": "#D55E00"}
-    bases = "ACGT"
+    with plt.rc_context(fs.RC):
+        width_mm = 89 if (half_width or half) <= 25 else 183
+        fig, ax = plt.subplots(figsize=fs.size(width_mm, 32))
+        logomaker.Logo(heights, ax=ax, color_scheme="classic", baseline_width=0)
+        ax.set_xlim(x[0] - 0.5, x[-1] + 0.5)
+        ax.set_ylim(0, max(0.5, float(np.ceil(heights.sum(axis=1).max() * 4) / 4)))
+        step = 5 if len(x) <= 51 else 10
+        ax.set_xticks([t for t in x if t % step == 0])
+        ax.set_xlabel("Position relative to predicted argmax (bp)")
+        ax.set_ylabel("Bits")
+        ax.text(0.99, 0.97, f"n = {n_pwm:,} shuffled sequences", transform=ax.transAxes,
+                ha="right", va="top", fontsize=fs.SMALL_PT)
+        fig.tight_layout(pad=0.3)
+        _save(fig, output_dir, name, fmts)
 
-    for pos in range(pwm.shape[1]):
-        heights = pwm[:, pos] * ic[pos]
-        order = np.argsort(heights)
-        y_offset = 0.0
-        for bi in order:
-            h = heights[bi]
-            if h < 0.001:
-                continue
-            ax.bar(
-                x[pos], h, bottom=y_offset, width=0.9,
-                color=colors[bases[bi]], edgecolor="none",
-            )
-            y_offset += h
 
-    ax.set_xlim(x[0] - 0.5, x[-1] + 0.5)
-    ax.set_ylim(0, 2)
-    ax.set_xlabel("Position relative to predicted argmax", fontsize=8)
-    ax.set_ylabel("Information (bits)", fontsize=8)
-    ax.set_title(f"Dinucleotide-shuffled reference argmax PWM (n={n_pwm:,})", fontsize=9)
-    ax.tick_params(labelsize=7)
-    fig.tight_layout()
-    path = output_dir / f"argmax_pwm.{fmt}"
-    fig.savefig(path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    print(f"Wrote {path}")
+def plot_attribution_cosine(data, output_dir, fmts, name="attribution_cosine"):
+    """2x2 histograms: rows = profile/count head, columns = shuffled/frequency reference.
+
+    Inter-seed (fold fixed, seed pairs) and inter-fold (seed/reference fixed, fold
+    pairs) cosine similarities are overlaid; the frequency reference is
+    deterministic, so it has inter-fold pairs only. Y is the fraction of pairs in
+    each comparison so differing pair counts stay comparable.
+    """
+    need = ("cosine_inter_seed_profile", "cosine_inter_fold_profile",
+            "cosine_inter_fold_frequency_profile")
+    if not all(k in data for k in need):
+        print("No inter-fold attribution data found, skipping attribution_cosine plot")
+        return
+
+    seed_color, fold_color = fs.COLORS["cat_a"], fs.COLORS["cat_b"]
+    heads = [("profile", "Profile head"), ("count", "Counts head")]
+    cells = {}
+    for head, _ in heads:
+        cells[head, "shuffled"] = {
+            "Inter-seed": data[f"cosine_inter_seed_{head}"].ravel(),
+            "Inter-fold": data[f"cosine_inter_fold_{head}"].ravel(),
+        }
+        cells[head, "frequency"] = {
+            "Inter-fold": data[f"cosine_inter_fold_frequency_{head}"].ravel(),
+        }
+    allv = np.concatenate([v for c in cells.values() for v in c.values()])
+    allv = allv[np.isfinite(allv)]
+    lo = np.floor(min(np.percentile(allv, 0.1), 0) * 20) / 20
+    bins = np.arange(lo, 1.0 + 1e-9, 0.025)
+
+    with plt.rc_context(fs.RC):
+        fig, axes = plt.subplots(2, 2, figsize=fs.size(183, 80), sharex=True)
+        for r, (head, head_label) in enumerate(heads):
+            for c, ref in enumerate(("shuffled", "frequency")):
+                ax = axes[r, c]
+                for label, vals in cells[head, ref].items():
+                    vals = vals[np.isfinite(vals)]
+                    w = np.full(len(vals), 1.0 / max(len(vals), 1))
+                    if label == "Inter-fold":
+                        ax.hist(vals, bins=bins, weights=w, color=fold_color,
+                                edgecolor="none", label=label)
+                    else:
+                        ax.hist(vals, bins=bins, weights=w, histtype="step",
+                                color=seed_color, lw=fs.LINE_PT, label=label)
+                ax.set_xlim(bins[0], 1.0)
+                ax.locator_params(axis="y", nbins=4)
+                if r == 0:
+                    ax.set_title(("Dinucleotide-shuffled references", "Frequency reference")[c],
+                                 pad=4)
+                if r == 1:
+                    ax.set_xlabel("Pairwise attribution cosine similarity")
+                if c == 0:
+                    ax.set_ylabel("Fraction of pairs")
+                    ax.annotate(head_label, xy=(0, 0.5), xycoords="axes fraction",
+                                xytext=(-34, 0), textcoords="offset points",
+                                ha="right", va="center", rotation=90,
+                                fontsize=fs.TEXT_PT)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        order = [labels.index(k) for k in ("Inter-seed", "Inter-fold")]
+        from matplotlib.lines import Line2D
+        handles = [Line2D([], [], color=seed_color, lw=fs.LINE_PT),
+                   handles[order[1]]]
+        fig.legend(handles, ["Inter-seed (fold fixed)", "Inter-fold (reference fixed)"],
+                   loc="upper center", ncol=2, bbox_to_anchor=(0.55, 1.0))
+        fig.subplots_adjust(left=0.12, right=0.99, top=0.88, bottom=0.12,
+                            wspace=0.18, hspace=0.2)
+        _save(fig, output_dir, name, fmts)
 
 
 def plot_peakiness_instability(data, output_dir, fmt):
@@ -202,7 +285,17 @@ def main():
         "-o", "--output-dir", type=Path, default=None,
         help="output directory (default: figures/reference_stability/)",
     )
-    parser.add_argument("--format", choices=("pdf", "png", "svg"), default="pdf")
+    parser.add_argument("--format", choices=("pdf", "png", "svg"), nargs="+",
+                        default=["pdf"])
+    parser.add_argument("--pwm-half-width", type=int, default=None,
+                        help="crop the argmax PWM to +/- this many bp (default: full)")
+    parser.add_argument(
+        "--only", nargs="+", default=None,
+        choices=("peak_strength_distributions", "argmax_pwm", "peakiness_instability",
+                 "attribution_cosine"),
+        help="draw only these panels (default: all)",
+    )
+    parser.add_argument("--prefix", default="", help="prefix for output file names")
     args = parser.parse_args()
 
     if not args.input.exists():
@@ -215,9 +308,19 @@ def main():
     experiment = data.get("experiment", args.input.stem)
     print(f"Plotting results for {experiment}")
 
-    plot_peak_strength_distributions(data, output_dir, args.format)
-    plot_argmax_pwm(data, output_dir, args.format)
-    plot_peakiness_instability(data, output_dir, args.format)
+    want = set(args.only or ("peak_strength_distributions", "argmax_pwm",
+                             "peakiness_instability", "attribution_cosine"))
+    for fmt in args.format:
+        if "peak_strength_distributions" in want:
+            plot_peak_strength_distributions(data, output_dir, fmt)
+        if "peakiness_instability" in want:
+            plot_peakiness_instability(data, output_dir, fmt)
+    if "argmax_pwm" in want:
+        plot_argmax_pwm(data, output_dir, args.format, args.pwm_half_width,
+                        name=f"{args.prefix}argmax_pwm")
+    if "attribution_cosine" in want:
+        plot_attribution_cosine(data, output_dir, args.format,
+                                name=f"{args.prefix}attribution_cosine")
 
     print("Done")
 

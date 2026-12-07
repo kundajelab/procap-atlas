@@ -17,6 +17,8 @@ Usage:
     python src/metaplot/metaplot_tss.py --feature transcript
     python src/metaplot/metaplot_tss.py --plot-type heatmap --max-tss 5000
     python src/metaplot/metaplot_tss.py --plot-type both
+    python src/metaplot/metaplot_tss.py --experiment ENCSR220XSM ENCSR261KBX \
+        --plot-type none --save-profile data/metaplot_profiles
 """
 
 import argparse
@@ -139,6 +141,47 @@ def collect_windows(
     sense_mat = np.array(sense_rows) * rpm_scale
     antisense_mat = np.array(antisense_rows) * rpm_scale
     return sense_mat, antisense_mat
+
+
+def save_profile(
+    out_dir: Path,
+    exp_id: str,
+    biosample: str,
+    sense: np.ndarray,
+    antisense: np.ndarray,
+    window: int,
+    bin_size: int,
+    n_tss: int,
+    total_reads: float,
+    feature: str,
+) -> None:
+    """Write mean sense/antisense RPM profiles as {exp_id}_tss_profile.{npz,tsv}."""
+    n_bins = 2 * window // bin_size
+    positions = np.linspace(-window, window, n_bins, endpoint=False) + bin_size / 2
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = out_dir / f"{exp_id}_tss_profile"
+    np.savez(
+        f"{stem}.npz",
+        position=positions,
+        sense=sense,
+        antisense=antisense,
+        experiment=exp_id,
+        biosample=biosample,
+        n_tss=n_tss,
+        total_reads=total_reads,
+        window=window,
+        bin_size=bin_size,
+        feature=feature,
+    )
+    with open(f"{stem}.tsv", "w") as f:
+        f.write(
+            f"# experiment={exp_id}\tbiosample={biosample}\tfeature={feature}\t"
+            f"n_tss={n_tss}\ttotal_reads={int(total_reads)}\t"
+            f"window={window}\tbin_size={bin_size}\tunits=RPM\n"
+        )
+        f.write("position\tsense\tantisense\n")
+        for pos, s_val, a_val in zip(positions, sense, antisense):
+            f.write(f"{pos:g}\t{s_val:.6g}\t{a_val:.6g}\n")
 
 
 def plot_metaplot(
@@ -277,7 +320,7 @@ def main():
         type=int,
         default=200,
         metavar="BP",
-        help="half-window size in bp around each TSS (default: 100)",
+        help="half-window size in bp around each TSS (default: 200)",
     )
     parser.add_argument(
         "--bin-size",
@@ -288,9 +331,10 @@ def main():
     )
     parser.add_argument(
         "--plot-type",
-        choices=["metaplot", "heatmap", "both"],
+        choices=["metaplot", "heatmap", "both", "none"],
         default="metaplot",
-        help="output plot type (default: metaplot)",
+        help="output plot type; 'none' skips plotting, e.g. with --save-profile "
+        "(default: metaplot)",
     )
     parser.add_argument(
         "--max-tss",
@@ -302,7 +346,15 @@ def main():
     parser.add_argument(
         "--experiment",
         metavar="EXP_ID",
-        help="run only this experiment (default: all experiments)",
+        nargs="+",
+        help="run only these experiments (default: all experiments)",
+    )
+    parser.add_argument(
+        "--save-profile",
+        type=Path,
+        metavar="DIR",
+        help="also write mean sense/antisense RPM profiles to "
+        "DIR/{exp_id}_tss_profile.{npz,tsv}",
     )
     parser.add_argument(
         "--min-reads",
@@ -346,12 +398,11 @@ def main():
 
     experiments = config["experiments"]
     if args.experiment:
-        if args.experiment not in experiments:
-            print(
-                f"ERROR: experiment {args.experiment!r} not in config", file=sys.stderr
-            )
+        unknown = [e for e in args.experiment if e not in experiments]
+        if unknown:
+            print(f"ERROR: experiments not in config: {unknown}", file=sys.stderr)
             sys.exit(1)
-        experiments = {args.experiment: experiments[args.experiment]}
+        experiments = {e: experiments[e] for e in args.experiment}
 
     for exp_id, exp in tqdm(experiments.items(), unit="exp"):
         biosample = re.sub(r"[^\w-]", "_", exp.get("biosample", "unknown")).strip("_")
@@ -388,6 +439,20 @@ def main():
 
         title = f"{exp_id} — {biosample}"
 
+        if args.save_profile is not None:
+            save_profile(
+                args.save_profile,
+                exp_id,
+                exp.get("biosample", "unknown"),
+                sense_mat.mean(axis=0),
+                antisense_mat.mean(axis=0),
+                args.window,
+                args.bin_size,
+                n_tss,
+                total_reads,
+                args.feature,
+            )
+
         if args.plot_type in ("metaplot", "both"):
             out_path = args.out_dir / f"{exp_id}_{biosample}_metaplot.pdf"
             plot_metaplot(
@@ -412,7 +477,10 @@ def main():
                 out_path,
             )
 
-    print(f"\nPlots written to {args.out_dir}/", file=sys.stderr)
+    if args.plot_type != "none":
+        print(f"\nPlots written to {args.out_dir}/", file=sys.stderr)
+    if args.save_profile is not None:
+        print(f"Profiles written to {args.save_profile}/", file=sys.stderr)
 
 
 if __name__ == "__main__":

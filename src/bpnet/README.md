@@ -116,6 +116,42 @@ Additional K562 peak-set benchmarking and retraining scripts are retained under
 `src/bpnet/fit/`, `src/bpnet/benchmark/`, and `src/bpnet/modisco/` for targeted
 cross-peak experiments.
 
+### Manuscript Figure 1 panels (b-d)
+
+These scripts write to `figures/preprint_v2/fig1/` at their artboard sizes,
+styled by `src/analysis/figure_style.py`:
+
+```bash
+python src/bpnet/benchmark/plot_jitter.py                       # 1b strip, 69.9 x 22.4 mm
+python src/bpnet/benchmark/plot_jitter.py --metric profile_jsd --sqrt-values \
+    --bounds-tsv performance_metrics/bpnet_bounds/procap-atlas_profile_jsd_bounds.tsv   # 1c strip, 83.8 x 22.4 mm
+python src/bpnet/benchmark/benchmark_bpnet.py -e ENCSR342WAR --save-output   # GPU job; overwrites the metrics JSON
+python src/bpnet/benchmark/plot_counts_prediction_scatter.py -e ENCSR342WAR  # 1b scatter, 51.0 x 41.4 mm
+python src/bpnet/benchmark/plot_profile_jsd_cdf.py -e ENCSR342WAR \
+    --bounds-npz performance_metrics/bpnet_bounds/per_locus/ENCSR342WAR.npz  # 1c CDF, 48.9 x 41.4 mm
+python src/bpnet/benchmark/plot_qc_vs_depth.py                  # 1d pair + legend strip
+```
+
+`plot_qc_vs_depth.py` is ported from `notebooks/performance_to_read_depth.ipynb`.
+- Inputs: `performance_metrics/bpnet/procap-atlas_performance_metrics.tsv` and
+  `configs/model_warning_flags.tsv`.
+- Panels: two 45.3 mm squares, "Counts prediction QC" (log-counts Pearson r) and
+  "Profile prediction QC" (Jensen-Shannon distance), against total reads on a
+  log axis.
+- Markers:
+  - Regular libraries are circles coloured by read-depth bin
+    (`figure_style.DEPTH_BINS`: <10M, 10-20M, >20M).
+  - Flagged libraries are grey: triangle = perturbation, square = uncapped,
+    cross = `red_manual` faulty TSS positioning.
+- The dashed 10M/20M threshold lines take the colour of the bin they start.
+- A separate legend strip explains the colours and shapes.
+
+Two cautions:
+- `--save-output` rewrites `performance_metrics/bpnet/{exp}.json`. Restore the
+  original if the aggregate TSV should stay in sync.
+- The prediction NPZ is about 500 MB, so run the scatter/CDF plots in a Slurm
+  job.
+
 ## Predicted Tracks
 
 Generate final visualization tracks by predicting every filtered peak with every

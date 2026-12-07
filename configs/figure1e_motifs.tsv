@@ -1,0 +1,17 @@
+# Fig. 1e motif columns, NEUROD1 promoter (chr2:181680497-181680896, shown reverse-complemented).
+# NEEDS CHECKING: positions were read off the published panel (preprint/v1/procap_atlas.pdf p.2,
+# shaded columns measured at 600 dpi against the axis gridlines, +-1 bp), not called automatically.
+# The underlying reverse-strand sequence was checked by eye against each motif name.
+# Columns: name, start, end = 1-based inclusive hg38 coordinates (start <= end).
+name	start	end	sequence_shown
+HAND2	181680872	181680882	GACAGATGGGC
+SOX	181680851	181680857	CACAAAG
+SOX	181680818	181680824	TACAAAT
+MLXIP	181680801	181680811	GTCACGTGGTT
+NEUROG	181680762	181680776	GACCATATGGCGCAT
+SP/KLF	181680734	181680748	GAGGAGGGGCGGGGG
+SP/KLF	181680651	181680665	GGGGAGGAGGGGAGA
+ZBTB14	181680613	181680631	GACGCGTGCGCAGGCGTCA
+SP/KLF	181680570	181680580	GCCCCGCCCGC
+TATA	181680540	181680549	CTATATAACC
+Inr	181680514	181680520	GACACGA

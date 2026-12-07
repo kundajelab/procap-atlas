@@ -1,0 +1,12 @@
+# Fig. S2 motif columns, TMEM131 intronic candidate enhancer EH38E2017378 (chr2:97869480-97869650, + strand).
+# NEEDS CHECKING: positions were read off the published panel (preprint/v1/procap_atlas.pdf p.15,
+# shaded columns measured at 600 dpi against the axis gridlines, +-1 bp), not called automatically.
+# The underlying sequence was checked by eye against each motif name.
+# Columns: name, start, end = 1-based inclusive hg38 coordinates (start <= end).
+name	start	end	sequence_shown
+AP-1	97869488	97869496	ATGAGTCAT
+Inr	97869535	97869538	CAGA
+ZSCAN	97869549	97869562	CAGGAAGGACATCA
+MEF2	97869568	97869576	CTATTTTAG
+Inr	97869619	97869625	CAGTCCA
+ETS	97869633	97869640	GGAAGCAA

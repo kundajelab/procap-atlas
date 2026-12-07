@@ -1019,10 +1019,10 @@ numbers and trims to nonsense instead of raising, which is why
 `tests/test_motif_atlas_panels.py` checks that a synthetic 10bp core inside a
 50bp window trims back to 10bp.
 
-#### Preprint layout (panels a-c)
+#### Preprint layout (panels a-e)
 
-`--preprint-layout configs/figure2_preprint_layout.tsv` writes only panels
-a-c, with every logo, metaplot, label, header box and rule at its preprint v1
+`--preprint-layout configs/figure2_preprint_layout.tsv` writes Figure 2 with
+every logo, metaplot, label, header box and rule at its preprint v1
 position and size, on a canvas the size of the preprint's Figure 2 artboard
 (`./fig/procap-atlas-02.pdf`, 524.07 x 556.77 pt). The PDF pastes in place
 over the existing figure:
@@ -1038,8 +1038,18 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
     --metaplot-cache-dir $FIG/metaplot_cache \
     --preprint-layout configs/figure2_preprint_layout.tsv --preprint-plain-headers \
     --out-stem $FIG/figure2_count_mixed
-# -> figure2_count_mixed_abc_preprint_layout.{pdf,png}
+# -> figure2_count_mixed_abc_preprint_layout.{pdf,png}   (panels a-c)
+#    figure2_count_mixed_preprint_layout.{pdf,png}       (panels a-e)
 ```
+
+- Panels d-e (lexicon growth, single-tissue-group null) come from the same
+  `motif_rarefaction_*`/`motif_concentration_*` tables as the standalone b/c
+  panels. The preprint drew them as matplotlib figures at rc-default sizes,
+  placed at 92.1%, so `preprint_de_rc()` scales every font, line and tick by
+  that factor. Axes are 197.80 x 145.65 pt at x 43.74 (d) and 317.21 (e),
+  top 380.90. As in the preprint, d has no title and e shows only the
+  observed count and permutation p; the fold-change and concentration block
+  of the standalone panel is left out.
 
 - The geometry was read from the preprint PDF's clip rectangles and text
   matrices, not eyeballed. Logo boxes are 80.66 x 22.06 pt, metaplot boxes
@@ -2238,6 +2248,50 @@ actually called) rather than summed density, which shrinks in direct
 proportion to how few tissues a motif is restricted to and so would exclude
 exactly those motifs.
 
+## Manuscript Figure Style
+
+`figure_style.py` is the shared style for every manuscript panel:
+- Nature format: 89/183 mm wide, Helvetica 7 pt labels and 6 pt ticks/legends,
+  8 pt bold lowercase panel letters, 0.5 pt axes, about 1 pt data lines.
+- Text is live core Helvetica in the PDFs. Helvetica is not installed for
+  matplotlib on Sherlock, so the PNG previews fall back to DejaVu, which is a
+  little wider; judge text fit from the PDF.
+- `COLORS` assigns colours by role, and each role keeps its colour across
+  figures. Red/blue are reserved for PRO-cap sense/antisense strand. DNA logos
+  keep the standard A/C/G/T colours.
+
+```python
+sys.path.insert(0, str(REPO_ROOT / "src" / "analysis"))
+import figure_style as fs
+fs.apply()                                   # or plt.rc_context(fs.RC)
+fig = plt.figure(figsize=fs.size(183, 120))  # mm
+fs.panel_letter(ax, "a")
+```
+
+Rebuilt panels go to `figures/preprint_v2/<figure>/`.
+
+### Supp. Fig. S3
+
+`plot_cross_celltype_figure.py --layout s3` assembles S3 (2x2, 183 mm) from
+saved tables only:
+
+```bash
+uv run --extra sherlock --frozen python src/analysis/plot_cross_celltype_figure.py --layout s3
+```
+
+- Panels a-b: discovery concentration at tissue and biosample level, from
+  `figures/motif_atlas/encode_v30/motif_concentration_count_{tissue,biosample}.tsv`
+  (`--concentration-dir`). These are the v30 compendium used in Figure 2.
+- Panel c: top-k dominant-tissue accuracy against the tau quantile.
+- Panel d: model differential against the replicate-derived ceiling.
+- c and d come from `figures/cross_celltype_all198/cross_celltype_{topk,differential_ceiling}.tsv`
+  (`--in-dir`).
+- Output: `figures/preprint_v2/figS3/figS3.{pdf,png}`.
+- Rerun `motif_group_concentration.py` or `cross_celltype_prediction.py` (in
+  Slurm) only when their inputs change.
+- Panel c's tables predate the 21-group tissue scheme that a-b use, so it
+  counts 20 tissues.
+
 ## Cross-Cell-Type Prediction
 
 Does a model predict its own cell type's initiation better than another's? The
@@ -3306,6 +3360,36 @@ figures/gata_investigation/fig_gata_investigation.png
 
 The attribution and MoDISco SLURM launchers for the five model variants live in
 [`src/bpnet/`](../bpnet/README.md#gata-investigation-supplementary-note-1).
+
+### Supplementary Notes figures (preprint v2)
+
+Outputs: `figures/preprint_v2/supp_notes/notes_fig{1..5}_*.{pdf,png}`. Data:
+`figures/preprint_v2/supp_notes/data/`.
+
+- **Fig 1:** `plot_gata_investigation.py`.
+  - Extract `modisco/bpnet/*_count.modisco.tar` outside the repo and pass the
+    directories to `--modisco-dirs`.
+  - CWMs are drawn as vector logos from `modisco/bpnet/<stem>.modisco.h5`
+    (`--h5-dir`), falling back to the report PNGs.
+- **Fig 2:** `plot_seed_deeplift_logos.py --compute` (GPU, about 4 min).
+  - Writes `data/seed_deeplift_logos_ENCSR220XSM_GATA1.npz`: profile DeepLIFT,
+    7 folds x seeds 0, 2, 6 x 20 shuffles, window chrX:48,786,361-48,786,760.
+  - Without `--compute` it replots from the npz.
+  - The seed-specific patterns do not reproduce the v1 panel exactly; the
+    shuffle implementation or models probably differ.
+- **Figs 3 and 5:** run
+  `src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000 --inter-fold`.
+  This takes about 10 h for Phase 1 plus about 5 h for Phase 2 on one L40S.
+  - Then plot with
+    `plot_reference_stability.py <npz> --only argmax_pwm attribution_cosine --pwm-half-width 20 --format pdf png --prefix notes_`.
+  - `--inter-fold` adds `cosine_inter_fold_{profile,count}` (subset x fold
+    pairs x seeds) and `cosine_inter_fold_frequency_{profile,count}` (subset x
+    fold pairs).
+- **Fig 4:**
+  - `src/bpnet/attribute/reference_peak_strength.py --loci <5 loci> --seeds 0,1,2,3,4 --n-shuffles 100`
+    (GPU, about 4 min).
+  - Then `plot_reference_peak_strength_grid.py <reference_peak_strength_all.npz>`,
+    which draws one 5x3 grid with a single legend.
 
 ## Warning Flags
 

@@ -9,6 +9,13 @@ Usage:
     python src/bpnet/attribute/reference_stability.py -e ENCSR220XSM
     python src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions
     python src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000
+    python src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --inter-fold
+
+--inter-fold (requires --attributions) additionally keeps every fold's
+attributions for the subset and computes inter-fold cosine similarity for
+the shuffled references (per seed) and for the deterministic frequency
+reference. It adds new arrays to the npz and leaves all existing ones
+unchanged.
 """
 
 import argparse
@@ -215,11 +222,37 @@ def run_predictions(
     }
 
 
+def projected_attributions(hyp, X_chunk):
+    """Collapse hypothetical (N, 4, L) attributions to observed-base (N, L).
+
+    X is one-hot (or all-zero at N bases), so summing ``hyp * X`` over the
+    channel axis is lossless and cosine similarity of the projected vectors
+    equals cosine similarity of the flattened ``hyp * X`` arrays.
+    """
+    return (hyp * X_chunk).sum(dim=1).detach().cpu().numpy().astype(np.float32)
+
+
+def inter_fold_cosine(attrs):
+    """Cosine for every fold pair along axis 1 of an (N, n_folds, ...) array."""
+    n_folds = attrs.shape[1]
+    pairs = list(combinations(range(n_folds), 2))
+    out = np.zeros((attrs.shape[0], len(pairs)), dtype=np.float32)
+    for k, (fi, fj) in enumerate(pairs):
+        out[:, k] = cosine_similarity_batch(attrs[:, fi], attrs[:, fj])
+    return out
+
+
 def run_attributions(
     X, model_paths, seeds, n_shuffles, subset_indices,
     batch_size, attr_batch_size, chunk_size, device, verbose,
+    inter_fold=False,
 ):
-    """Phase 2: compute inter-seed attribution cosine on a peak subset."""
+    """Phase 2: compute inter-seed attribution cosine on a peak subset.
+
+    With ``inter_fold`` also keep each fold's observed-base attributions
+    (shuffled references per seed, plus the frequency reference) and return
+    inter-fold cosine similarities.
+    """
     n_subset = len(subset_indices)
     n_seeds = len(seeds)
     n_folds = len(model_paths)
@@ -232,6 +265,12 @@ def run_attributions(
     subset_max_signal = np.zeros((n_subset, n_seeds, n_folds), dtype=np.float32)
 
     X_subset = X[subset_indices].float()
+    seq_len = X_subset.shape[-1]
+    if inter_fold:
+        keep_shuf_profile = np.zeros((n_subset, n_folds, n_seeds, seq_len), dtype=np.float32)
+        keep_shuf_count = np.zeros_like(keep_shuf_profile)
+        keep_freq_profile = np.zeros((n_subset, n_folds, seq_len), dtype=np.float32)
+        keep_freq_count = np.zeros_like(keep_freq_profile)
 
     for fold, model_path in enumerate(model_paths):
         t0 = time.perf_counter()
@@ -286,6 +325,34 @@ def run_attributions(
                 )
                 attrs_count.append((ac * X_chunk).detach().cpu().numpy())
 
+                if inter_fold:
+                    keep_shuf_profile[chunk_start:chunk_end, fold, si] = (
+                        projected_attributions(ap, X_chunk)
+                    )
+                    keep_shuf_count[chunk_start:chunk_end, fold, si] = (
+                        projected_attributions(ac, X_chunk)
+                    )
+
+            if inter_fold:
+                for wrapper, keep in (
+                    (profile_wrapper, keep_freq_profile),
+                    (count_wrapper, keep_freq_count),
+                ):
+                    hyp = deep_lift_shap(
+                        model=wrapper,
+                        X=X_chunk,
+                        # Callable (as in attribute_bpnet.py): a soft tensor
+                        # reference would fail tangermeme's one-hot check.
+                        references=nucleotide_frequency_references,
+                        n_shuffles=1,
+                        hypothetical=True,
+                        batch_size=attr_batch_size,
+                        warning_threshold=0.01,
+                        additional_nonlinear_ops=DEEPLIFT_NONLINEAR_OPS,
+                        device=device,
+                    )
+                    keep[chunk_start:chunk_end, fold] = projected_attributions(hyp, X_chunk)
+
             for pair_idx, (si, sj) in enumerate(seed_pairs):
                 cosine_profile[chunk_start:chunk_end, pair_idx, fold] = (
                     cosine_similarity_batch(attrs_profile[si], attrs_profile[sj])
@@ -308,13 +375,27 @@ def run_attributions(
         if verbose:
             print(f"  Attribution fold {fold} done in {time.perf_counter() - t0:.0f}s")
 
-    return {
+    results = {
         "cosine_inter_seed_profile": cosine_profile,
         "cosine_inter_seed_count": cosine_count,
         "subset_max_prob_per_seed": subset_max_prob,
         "subset_max_signal_per_seed": subset_max_signal,
         "subset_indices": np.asarray(subset_indices),
     }
+    if inter_fold:
+        # (n_subset, n_fold_pairs, n_seeds) for shuffled; (n_subset, n_fold_pairs)
+        # for the frequency reference, which is deterministic (no inter-seed).
+        results["cosine_inter_fold_profile"] = np.stack(
+            [inter_fold_cosine(keep_shuf_profile[:, :, si]) for si in range(n_seeds)],
+            axis=-1,
+        )
+        results["cosine_inter_fold_count"] = np.stack(
+            [inter_fold_cosine(keep_shuf_count[:, :, si]) for si in range(n_seeds)],
+            axis=-1,
+        )
+        results["cosine_inter_fold_frequency_profile"] = inter_fold_cosine(keep_freq_profile)
+        results["cosine_inter_fold_frequency_count"] = inter_fold_cosine(keep_freq_count)
+    return results
 
 
 def main():
@@ -337,6 +418,11 @@ def main():
         "--attribution-subset", type=int, default=2000,
         help="number of peaks to use for attribution analysis",
     )
+    parser.add_argument(
+        "--inter-fold", action="store_true",
+        help="with --attributions, also compute inter-fold attribution cosine "
+             "for shuffled (per seed) and frequency references",
+    )
     parser.add_argument("--max-peaks", type=int, default=0, help="0 = all peaks")
     parser.add_argument(
         "--output-dir", type=Path,
@@ -344,6 +430,8 @@ def main():
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+    if args.inter_fold and not args.attributions:
+        parser.error("--inter-fold requires --attributions")
 
     seeds = [int(s) for s in args.seeds.split(",") if s]
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -425,7 +513,7 @@ def main():
         attr_results = run_attributions(
             X, model_paths, seeds, args.n_shuffles, subset_indices,
             args.batch_size, args.attr_batch_size, args.chunk_size,
-            device, args.verbose,
+            device, args.verbose, inter_fold=args.inter_fold,
         )
         print(f"Phase 2 done in {time.perf_counter() - t_start:.0f}s")
         save_dict.update(attr_results)

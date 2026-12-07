@@ -35,6 +35,27 @@ figures/metaplots/
 The script saves butterfly metaplots and/or per-TSS heatmaps depending on
 `--plot-type`.
 
+## Supplementary Figure S1 (TSS QC exemplars)
+
+```bash
+python src/metaplot/metaplot_tss.py \
+  --experiment ENCSR220XSM ENCSR261KBX ENCSR114HGS ENCSR882DWM ENCSR282IJP ENCSR973QQI \
+  --plot-type none --save-profile data/metaplot_profiles      # Slurm job: ~7 min, 2 GB
+python src/metaplot/plot_tss_qc_figure.py                     # quick plot
+```
+
+- `--save-profile DIR` writes each experiment's mean sense/antisense RPM
+  profile to `DIR/{exp}_tss_profile.{npz,tsv}`. `--experiment` takes several
+  IDs, and `--plot-type none` skips the per-experiment plot.
+- `plot_tss_qc_figure.py` reads those profiles and read depths from
+  `configs/n_reads.txt`. It writes two versions to `figures/preprint_v2/figS1/`:
+  - `figS1_tss_qc_panels.{pdf,png}`: panels a-d on one shared RPM y-range, so
+    TSS enrichment is comparable across libraries.
+  - `figS1_tss_qc_overlay.{pdf,png}`: all six profiles on one axes, with
+    ENCSR220XSM as the black reference and the others coloured by QC category
+    (`figure_style.COLORS["qc_*"]`).
+- Needs `data/gencode.v49.annotation.gff3.gz` (`src/download/download_annotations.sh`).
+
 ## Notes
 
 - Signal is normalized to RPM with `configs/n_reads.txt`.

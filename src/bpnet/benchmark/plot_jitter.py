@@ -14,28 +14,37 @@ import csv
 import fnmatch
 import json
 import re
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 DEFAULT_METRICS_DIR = REPO_ROOT / "performance_metrics" / "bpnet"
-DEFAULT_OUT_DIR = REPO_ROOT / "plots" / "bpnet"
+DEFAULT_OUT_DIR = REPO_ROOT / "figures" / "preprint_v2" / "fig1"
 DEFAULT_BOUNDS_TSV = (
     REPO_ROOT / "performance_metrics" / "bpnet_bounds" / "procap-atlas_profile_jsd_bounds.tsv"
 )
 N_READS_PATH = REPO_ROOT / "configs" / "n_reads.txt"
 BASELINE_RE = re.compile(r"^ENCSR[0-9A-Z]+\.json$")
-POINTS_PER_INCH = 72
-MAIN_PLOT_WIDTH_PT = 98.9
-MAIN_PLOT_HEIGHT_PT = 26.5
-MAIN_PLOT_WIDTH_IN = MAIN_PLOT_WIDTH_PT / POINTS_PER_INCH
-MAIN_PLOT_HEIGHT_IN = MAIN_PLOT_HEIGHT_PT / POINTS_PER_INCH
-FIG_MARGIN_LEFT_IN = 0.42
-FIG_MARGIN_RIGHT_IN = 0.06
-FIG_MARGIN_BOTTOM_IN = 0.26
-FIG_MARGIN_TOP_IN = 0.22
+sys.path.insert(0, str(REPO_ROOT / "src" / "analysis"))
+import figure_style as fs  # noqa: E402
+
+# Physical size (mm) of the Figure 1b/c strips; matches their artboard placement.
+FIG_SIZE_MM = {
+    "log_counts_pearson": (69.9, 22.4),
+    "profile_jsd": (83.8, 22.4),
+}
+# Axes margins inside the figure (mm): x axis is drawn on top, legend below.
+MARGIN_LEFT_MM = 3.0
+MARGIN_RIGHT_MM = 3.0
+MARGIN_TOP_MM = 7.6
+MARGIN_BOTTOM_MM = 4.4
+POINT_COLOR = fs.COLORS["ink"]
+BOX_FACE = "#e8e8e8"
+BOUND_COLORS = {"replicate": "#25824F", "average": "#B86B00"}
 METRIC_INFO = {
     "log_counts_pearson": {
         "label": "Log-counts Pearson r",
@@ -293,16 +302,15 @@ def load_bounds_rows(
     return values
 
 
-def fixed_main_plot_figure(plt):
-    fig_width = FIG_MARGIN_LEFT_IN + MAIN_PLOT_WIDTH_IN + FIG_MARGIN_RIGHT_IN
-    fig_height = FIG_MARGIN_BOTTOM_IN + MAIN_PLOT_HEIGHT_IN + FIG_MARGIN_TOP_IN
-    fig = plt.figure(figsize=(fig_width, fig_height))
+def fixed_main_plot_figure(plt, size_mm: tuple[float, float]):
+    width_mm, height_mm = size_mm
+    fig = plt.figure(figsize=fs.size(width_mm, height_mm))
     ax = fig.add_axes(
         [
-            FIG_MARGIN_LEFT_IN / fig_width,
-            FIG_MARGIN_BOTTOM_IN / fig_height,
-            MAIN_PLOT_WIDTH_IN / fig_width,
-            MAIN_PLOT_HEIGHT_IN / fig_height,
+            MARGIN_LEFT_MM / width_mm,
+            MARGIN_BOTTOM_MM / height_mm,
+            (width_mm - MARGIN_LEFT_MM - MARGIN_RIGHT_MM) / width_mm,
+            (height_mm - MARGIN_BOTTOM_MM - MARGIN_TOP_MM) / height_mm,
         ]
     )
     return fig, ax
@@ -333,35 +341,38 @@ def plot_jitter(
     x = np.array([row["value"] for row in plot_rows], dtype=float)
     y = rng.uniform(-0.25, 0.25, size=len(plot_rows))
 
-    fig, ax = fixed_main_plot_figure(plt)
+    fig, ax = fixed_main_plot_figure(plt, FIG_SIZE_MM[metric])
 
     ax.boxplot(
         x,
-        vert=False,
+        orientation="horizontal",
         positions=[0],
         widths=0.42,
         showfliers=False,
         patch_artist=True,
-        boxprops={"facecolor": "#DCE6F2", "edgecolor": "0.35", "linewidth": 0.6},
-        medianprops={"color": "black", "linewidth": 0.8},
-        whiskerprops={"color": "0.45", "linewidth": 0.6},
-        capprops={"color": "0.45", "linewidth": 0.6},
+        boxprops={"facecolor": BOX_FACE, "edgecolor": "0.35", "linewidth": fs.AXIS_PT},
+        medianprops={"color": "black", "linewidth": fs.LINE_PT},
+        whiskerprops={"color": "0.45", "linewidth": fs.AXIS_PT},
+        capprops={"color": "0.45", "linewidth": fs.AXIS_PT},
         zorder=0,
     )
 
     ax.scatter(
         x,
         y,
-        s=5,
-        color="#243B6B",
+        s=4,
+        color=POINT_COLOR,
         alpha=0.45,
         linewidths=0,
+        zorder=2,
     )
 
     stats = summarize(plot_rows)
-    ax.axvline(stats["median"], color="black", linewidth=0.7, label="Median")
-    ax.axvline(stats["q25"], color="0.45", linestyle="dashed", linewidth=0.45, label="IQR")
-    ax.axvline(stats["q75"], color="0.45", linestyle="dashed", linewidth=0.45)
+    ax.axvline(stats["median"], color="black", linewidth=fs.LINE_PT * 0.8, label="Median",
+               zorder=1)
+    ax.axvline(stats["q25"], color="0.45", linestyle="dashed", linewidth=fs.AXIS_PT,
+               label="IQR", zorder=1)
+    ax.axvline(stats["q75"], color="0.45", linestyle="dashed", linewidth=fs.AXIS_PT, zorder=1)
 
     if bounds_tsv is not None:
         if metric != "profile_jsd":
@@ -370,10 +381,11 @@ def plot_jitter(
             raise SystemExit(f"bounds TSV not found: {bounds_tsv}")
         bounds = load_bounds_rows(bounds_tsv, use_genome_wide, sqrt_values)
         bound_specs = [
-            ("replicate", -0.41, "#25824F", "Replicate"),
-            ("average", 0.41, "#B86B00", "Average profile"),
+            ("replicate", -0.41),
+            ("average", 0.41),
         ]
-        for key, y_pos, color, label in bound_specs:
+        for key, y_pos in bound_specs:
+            color = BOUND_COLORS[key]
             bound_values = np.array([row["value"] for row in bounds[key]], dtype=float)
             if len(bound_values) == 0:
                 continue
@@ -384,54 +396,73 @@ def plot_jitter(
                 s=10,
                 color=color,
                 alpha=0.65,
-                linewidths=0.5,
-                label=label,
+                linewidths=fs.AXIS_PT,
             )
             ax.axvline(
                 np.nanmedian(bound_values),
                 color=color,
-                linewidth=0.55,
-                alpha=0.75,
+                linewidth=fs.LINE_PT * 0.8,
+                alpha=0.85,
             )
 
-    ax.set_xlabel(metric_info["label"])
+    ax.set_xlabel(metric_info["label"], loc="left")
     ax.set_ylabel("")
-    title_suffix = value_label if use_genome_wide else "fold-averaged across model folds"
-    ax.set_title(f"BPNet {metric_info['title']} ({title_suffix})", fontsize=6, pad=2)
-    ax.grid(axis="x", color="0.9", linewidth=0.4)
     ax.set_ylim(-0.55, 0.55)
     ax.set_yticks([])
     ax.xaxis.tick_top()
     ax.xaxis.set_label_position("top")
-    ax.tick_params(axis="x", labelsize=5, length=2, width=0.5, pad=1)
     ax.tick_params(axis="y", length=0)
-    ax.xaxis.label.set_size(5.5)
-    for spine in ax.spines.values():
-        spine.set_linewidth(0.5)
+    for side in ("top", "left", "right", "bottom"):
+        ax.spines[side].set_visible(side == "top")
 
+    # Summary sits right-aligned on the x-label line (the label is left-aligned).
+    fig.canvas.draw()
+    label_box = ax.xaxis.label.get_window_extent()
+    label_y = ax.transAxes.inverted().transform((0, label_box.y0))[1]
     ax.text(
-        0.02,
-        0.98,
-        f"experiments={len(plot_rows)}\nmedian={stats['median']:.3f}",
+        1.0,
+        label_y,
+        f"n = {len(plot_rows)}, median {stats['median']:.3f}",
         transform=ax.transAxes,
-        va="top",
-        ha="left",
-        fontsize=4.8,
-        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 1},
+        va="bottom",
+        ha="right",
+        fontsize=fs.SMALL_PT,
     )
-    ax.legend(frameon=False, loc="lower right", fontsize=4.8, handlelength=1.2)
+    handles = [
+        Line2D([], [], color="black", linewidth=fs.LINE_PT * 0.8, label="Median"),
+        Line2D([], [], color="0.45", linestyle="dashed", linewidth=fs.AXIS_PT, label="IQR"),
+    ]
+    if bounds_tsv is not None:
+        handles += [
+            Line2D([], [], color=BOUND_COLORS["replicate"], linewidth=fs.LINE_PT * 0.8,
+                   label="Replicate"),
+            Line2D([], [], color=BOUND_COLORS["average"], linewidth=fs.LINE_PT * 0.8,
+                   label="Average profile"),
+        ]
+    ax.legend(
+        handles=handles,
+        loc="upper right",
+        bbox_to_anchor=(1.0, -0.0),
+        ncol=4,
+        handlelength=1.0,
+        columnspacing=0.7,
+        handletextpad=0.4,
+        borderaxespad=0.0,
+        borderpad=0.1,
+    )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"{metric_info['stem']}_genome_wide" if use_genome_wide else f"{metric_info['stem']}_jitter"
     for fmt in formats:
         out_path = out_dir / f"{stem}.{fmt}"
-        fig.savefig(out_path, dpi=200, bbox_inches="tight")
+        fig.savefig(out_path)
         print(f"Wrote {out_path}")
     plt.close(fig)
 
 
 def main():
     args = parse_args()
+    fs.apply()
     formats = args.format or ["png", "pdf"]
     rows = load_rows(args.metrics_dir, args.include_pattern, args.min_reads, args.metric)
     if not rows:

@@ -214,6 +214,41 @@ downstream needs a second format to read. Raw arrays are always saved in
 their original units regardless of any display scaling/clipping used above,
 matching `clip_track_arrays`.
 
+## Manuscript dual-locus figure (Fig. 1e, Fig. S2)
+
+`run_dual_locus_figure.py` draws the dual-locus comparison in the shared
+manuscript style (`src/analysis/figure_style.py`). It reuses the dual-locus
+notebook's computation (`locus_viewer.py`); only the drawing differs. The figure has:
+- A left label column: the biosample once per block, horizontal track names.
+- Shared y-scales rounded to a round number, with ticks at `0` and one top value.
+- Shaded, labelled motif columns read from a TSV.
+- Optional TSS arrows.
+
+```bash
+uv run --extra sherlock --extra hf --frozen python notebooks/run_dual_locus_figure.py \
+  all --exp-a ENCSR342WAR --exp-b ENCSR083AMN \
+  --region chr2:181680497-181680896 --reverse-complement \
+  --motifs configs/figure1e_motifs.tsv --tss 181680517:-:NEUROD1 \
+  --out figures/preprint_v2/fig1e_figS2 --name fig1e_neurod1
+```
+
+- Steps: `compute` runs the 7-fold ensemble and DeepLIFT (a GPU job, about
+  2 min) and caches the raw arrays in `<out>/cache/`. `plot` redraws from the
+  cache, and `all` does both.
+- `--seqlets` also writes JASPAR-annotated seqlet calls for cross-checking.
+- Motif TSV: `name`, `start`, `end`, 1-based inclusive hg38 coordinates;
+  `#` comments are allowed.
+- `--tss POS:STRAND[:LABEL]` (repeatable) draws a bent arrow and a dashed guide.
+- `--extra hf` is required, because `locus_viewer.py` imports `huggingface_hub`.
+- The job for both manuscript loci is
+  `figures/preprint_v2/fig1e_figS2/run_fig1e_figS2.sbatch`.
+  - Fig. S2 compares ileum ENCSR618ZHM with heart left ventricle ENCSR676YGJ,
+    chr2:97869480-97869650.
+  - `--tss 97869536:+ --tss 97869620:+`.
+- `configs/figure1e_motifs.tsv` and `configs/figureS2_motifs.tsv` were read off
+  the v1 preprint panels and checked against the hg38 sequence. Confirm them
+  before final use.
+
 ## BPNet Locus Diagnostics
 
 `procap_atlas_bpnet_locus_diagnostics.py` generates locus predictions and
