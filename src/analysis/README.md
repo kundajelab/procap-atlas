@@ -3375,16 +3375,30 @@ Outputs: `figures/preprint_v2/supp_notes/notes_fig{1..5}_*.{pdf,png}`. Data:
   - Writes `data/seed_deeplift_logos_ENCSR220XSM_GATA1.npz`: profile DeepLIFT,
     7 folds x seeds 0, 2, 6 x 20 shuffles, window chrX:48,786,361-48,786,760.
   - Without `--compute` it replots from the npz.
-  - The seed-specific patterns do not reproduce the v1 panel exactly; the
-    shuffle implementation or models probably differ.
-- **Figs 3 and 5:** run
-  `src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000 --inter-fold`.
-  This takes about 10 h for Phase 1 plus about 5 h for Phase 2 on one L40S.
+  - Defaults reproduce the published panel: the input is centred on
+    chrX:48,786,561 (the logo-window midpoint, not the GATA1 TSS at
+    48,786,589); the dashed line marks the TSS.
+  - Profile-head DeepLIFT is ill-conditioned here. With default CUDA settings
+    (cuDNN TF32) reruns differ by up to about 0.7 at single positions;
+    deterministic FP32 convolutions are reproducible but give very different
+    profile attributions.
+- **Figs 3 and 5:** `src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000 --inter-fold`.
+  - Unsplit, this takes about 15 h on one L40S. Split it into one GPU job per
+    fold with `--folds K`, which writes `<exp>.part-foldsK.npz` (raw Phase 1
+    sums, that fold's Phase 2 arrays and, with `--inter-fold`, the subset's
+    observed-base attributions). About 2.2 h per fold.
+  - Merge with `reference_stability.py -e <exp> --merge <parts...> --output-dir DIR`,
+    which writes `DIR/<exp>.npz` in the unsplit layout, computes the
+    inter-fold cosines and checks that every fold appears once with matching
+    seeds, shuffles, peaks and subset.
   - Then plot with
-    `plot_reference_stability.py <npz> --only argmax_pwm attribution_cosine --pwm-half-width 20 --format pdf png --prefix notes_`.
+    `plot_reference_stability.py <npz> --only argmax_pwm --pwm-half-width 20 --prefix notes_fig3_`
+    and `--only attribution_cosine --prefix notes_fig5_`.
   - `--inter-fold` adds `cosine_inter_fold_{profile,count}` (subset x fold
     pairs x seeds) and `cosine_inter_fold_frequency_{profile,count}` (subset x
     fold pairs).
+  - Profile-head outputs are not bit-reproducible run to run under default
+    CUDA settings (see Fig 2); count-head cosines agree to about 2e-6.
 - **Fig 4:**
   - `src/bpnet/attribute/reference_peak_strength.py --loci <5 loci> --seeds 0,1,2,3,4 --n-shuffles 100`
     (GPU, about 4 min).
