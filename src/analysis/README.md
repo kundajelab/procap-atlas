@@ -2294,6 +2294,57 @@ actually called) rather than summed density, which shrinks in direct
 proportion to how few tissues a motif is restricted to and so would exclude
 exactly those motifs.
 
+### Hit Density Summary
+
+Per-experiment Fi-NeMo hits per peak, behind the Results sentence comparing
+hit density with ProCapNet's ~6 motif instances per peak (Cochran et al.,
+2024). Unlike `motif_hit_density.py`, it does not split hits by motif. It
+writes one row per experiment × head with five counts, each a stricter filter
+than the one before it.
+
+```bash
+python src/analysis/hit_density_summary.py               # --workers 24 by default, ~4 min
+python src/analysis/hit_density_summary.py --workers 8 --out /path/to/out.tsv
+```
+
+Inputs are `hitcalls/bpnet/{exp}_{head}/trimcoords-*_min6bp/hits_linked_encode_v30.tsv.gz`
+(same rows as `hits_filtered`) and `peaks_qc.tsv` (the peak count; regions are
+2,114 bp around each summit, the same as ProCapNet's ±1,057 bp). The script
+drops the four uncapped experiments (ENCSR882DWM, ENCSR114HGS, ENCSR756TPG,
+ENCSR149ZRX) and ENCSR973QQI, leaving 219.
+
+Output: `figures/motif_atlas/hit_density_per_experiment.tsv`, with columns
+`experiment, head, peaks, filtered, linked, reportable, pos, pos_loci`.
+
+| column | counts |
+|---|---|
+| `filtered` | every Fi-NeMo filtered hit |
+| `linked` | hits whose local motif is in the v30 compendium |
+| `reportable` | linked hits, keeping core-promoter clusters (TBP_0, PRDM14_0, NACC2_0, SRY_0, NACC2_2) only at broad tier or better |
+| `pos` | reportable hits from positive-contribution patterns |
+| `pos_loci` | `pos` with overlapping hits merged into one locus (ProCapNet's one instance per position) |
+
+The count head has no core-promoter tiers, so all of its core-promoter hits
+are dropped from `reportable`. Raw core-promoter counts can't be reported: in
+ENCSR008TSD alone, 630k profile-head hits are untiered core-promoter calls.
+
+Results from the 2026-12-08 hit calls, median (10th–90th percentile) per peak
+over 219 experiments:
+
+| head | filtered | linked | reportable | pos | pos_loci |
+|---|---|---|---|---|---|
+| count | 17.3 (14.6–20.4) | 16.2 (13.6–18.9) | 16.0 (13.6–18.9) | 16.0 (13.6–18.7) | 13.8 (11.8–15.8) |
+| profile | 24.5 (19.4–28.9) | 22.8 (17.3–27.4) | 11.8 (9.4–14.2) | 10.3 (8.1–12.2) | 9.0 (7.1–10.6) |
+
+The manuscript quotes the profile-head `pos_loci` median, the closest match
+to ProCapNet's profile-task count. ProCapNet used 15 hand-thresholded motifs,
+while this count spans the whole compendium vocabulary, so the two aren't
+strictly comparable. ProCapNet reported no counts-task density.
+
+These numbers are provisional until the hit calls are final. Rerun the script
+on the final calls; its TSV should ship with the Fi-NeMo hits when they are
+uploaded to Hugging Face (not done yet).
+
 ## Manuscript Figure Style
 
 `figure_style.py` is the shared style for every manuscript panel:
