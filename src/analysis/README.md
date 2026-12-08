@@ -2314,7 +2314,9 @@ drops the four uncapped experiments (ENCSR882DWM, ENCSR114HGS, ENCSR756TPG,
 ENCSR149ZRX) and ENCSR973QQI, leaving 219.
 
 Output: `figures/motif_atlas/hit_density_per_experiment.tsv`, with columns
-`experiment, head, peaks, filtered, linked, reportable, pos, pos_loci`.
+`experiment, head, peaks, filtered, linked, reportable, pos, pos_loci,
+pos_klf_sp, pos_etv`. The last two count `pos` hits whose `compendium_label`
+is exactly `KLF-SP` or `ETV`, the two families that dominate the count head.
 
 | column | counts |
 |---|---|
@@ -2375,6 +2377,23 @@ Robustness:
   unchanged at one decimal place (13.8 and 9.0). It moves the 10th percentiles
   slightly: count 11.8 → 11.9, profile 7.1 → 7.2.
 
+KLF-SP and ETV in the count head (`pos_klf_sp + pos_etv` over `pos`):
+- Together they are **55.8% (38.7–65.2%)** of reportable positive count-head
+  hits: KLF-SP 26.3% (16.7–33.9%), ETV 27.9% (18.9–36.3%). Pooled over the
+  atlas: 53.4%.
+- On the basis of all filtered hits, which is the basis of the earlier 57%
+  from ENCSR008TSD, the share is 51.9% (35.7–61.4%). ENCSR008TSD (56.7%) is
+  above the atlas median.
+- They are the two most frequent labels in 181 of 219 experiments, and the
+  majority of hits in 149 (68%). Per peak, the median is 8.6 KLF-SP/ETV
+  `pos` hits, against 6.9 for all other families combined.
+- Their share does **not** predict count-head density across experiments
+  (Spearman ρ = 0.06, p = 0.42). Say the count head is "dominated by"
+  KLF-SP and ETV, not that its density is "driven by" them.
+- ENCSR675RBN and ENCSR353JON have no KLF-SP or ETV hits at all (their top
+  label is E2F). These are the same two low-read outliers as above.
+- For comparison, the share in the profile head is 46.5% (32.8–56.9%).
+
 Paste-ready sentences:
 
 > Across the 219 capped experiments, the profile head called a median of 9.0
@@ -2388,7 +2407,9 @@ Paste-ready sentences:
 
 Optional count-head sentence:
 
-> The count head's hits were denser (median 13.8 per peak; 11.8–15.8).
+> The count head's hits were denser (median 13.8 per peak; 11.8–15.8), and
+> more than half of them were KLF/SP or ETV-family motifs (median 55.8%;
+> 38.7–65.2%).
 
 Before using these numbers, note:
 - The ProCapNet figure is from PMC11160661: "PRO-cap peaks on average
@@ -2398,12 +2419,10 @@ Before using these numbers, note:
   uses the full compendium.
 - CLIPNET (PMC10979970) reports only seqlet totals, about 0.6 seqlets per
   element per task. That isn't comparable, so don't cite it here.
-- That KLF/SP and ETV make up 57% of count-head hits has been checked only in
-  ENCSR008TSD. Don't attribute the count head's density to them atlas-wide
-  until that has been checked across all experiments.
-- Earlier notes put the negative-pattern share at 15–30% (from 3 experiments)
-  and the share kept after merging at about 86% / 92%. The atlas-wide values
-  in the table above replace them.
+- Earlier notes put the negative-pattern share at 15–30% (from 3
+  experiments), the share kept after merging at about 86% / 92%, and the
+  KLF/SP + ETV share at 57% (ENCSR008TSD only). The atlas-wide values above
+  replace them.
 - Medians are over experiments: each experiment counts once, whatever its
   peak count.
 

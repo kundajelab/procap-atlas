@@ -15,6 +15,9 @@ stricter filter than the one before it:
   pos         reportable, positive-contribution patterns only
   pos_loci    pos with overlapping hits merged into one locus (ProCapNet kept one
               instance per position; Cochran et al. 2024 report ~6 per peak, profile task)
+  pos_klf_sp, pos_etv
+              pos hits whose compendium_label is exactly KLF-SP / ETV, the two
+              families that dominate the count head
 
 Then prints per-head medians (10th-90th percentile) of each count and of each per peak.
 Experiments run in parallel, one worker per experiment x head dir; with 24
@@ -54,7 +57,7 @@ def merged_loci(h: pd.DataFrame) -> int:
 def count_dir(d) -> dict:
     """Count one experiment x head hit-call dir."""
     exp, head = Path(d).parent.name.rsplit("_", 1)
-    cols = ["chr", "start", "end", "motif_name", "compendium_motif_name"]
+    cols = ["chr", "start", "end", "motif_name", "compendium_motif_name", "compendium_label"]
     if head == "profile":
         cols.append("core_tier")
     h = pd.read_csv(Path(d) / "hits_linked_encode_v30.tsv.gz", sep="\t", usecols=cols)
@@ -67,7 +70,9 @@ def count_dir(d) -> dict:
     pos = rep & h["motif_name"].str.startswith("pos")
     return dict(experiment=exp, head=head, peaks=peaks, filtered=len(h),
                 linked=int(linked.sum()), reportable=int(rep.sum()),
-                pos=int(pos.sum()), pos_loci=merged_loci(h.loc[pos, ["chr", "start", "end"]]))
+                pos=int(pos.sum()), pos_loci=merged_loci(h.loc[pos, ["chr", "start", "end"]]),
+                pos_klf_sp=int((pos & (h["compendium_label"] == "KLF-SP")).sum()),
+                pos_etv=int((pos & (h["compendium_label"] == "ETV")).sum()))
 
 
 def hit_dirs(hitcall_dir: Path) -> list[str]:
@@ -104,6 +109,9 @@ def main():
                 r = (g[c] / g["peaks"]).quantile([0.1, 0.5, 0.9])
                 line += f"   per peak {r[0.5]:.1f} ({r[0.1]:.1f}-{r[0.9]:.1f})"
             print(line)
+        share = (g["pos_klf_sp"] + g["pos_etv"]) / g["pos"]
+        q = share.quantile([0.1, 0.5, 0.9])
+        print(f"  KLF-SP+ETV share of pos  {q[0.5]:.1%} ({q[0.1]:.1%}-{q[0.9]:.1%})")
 
 
 if __name__ == "__main__":
