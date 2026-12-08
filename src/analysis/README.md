@@ -3382,7 +3382,21 @@ Outputs: `figures/preprint_v2/supp_notes/notes_fig{1..5}_*.{pdf,png}`. Data:
     (cuDNN TF32) reruns differ by up to about 0.7 at single positions;
     deterministic FP32 convolutions are reproducible but give very different
     profile attributions.
-- **Figs 3 and 5:** `src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000 --inter-fold`.
+- **Figs 3 and 5 (preprint v2):** redrawn from the v1 values, with no rerun.
+  - `extract_published_notes_figs.py preprint/v1/supplementary-notes.pdf`
+    reads the plotted values from the v1 vector paths: logo letter heights
+    (Fig 3) and histogram bar counts (Fig 5, 50 bins over [-1, 1], 50,000
+    pairs per histogram). It writes
+    `configs/supp_notes_published/{fig3_argmax_pwm_heights,fig5_cosine_hist}.tsv`.
+    It needs pdfminer.six, so run it with
+    `uv run --no-project --with pdfminer.six python ...`.
+  - In the v1 frequency-reference panels a few edge bins were drawn in the
+    inter-seed colour. They are complementary to the inter-fold bins, so they
+    are merged into the inter-fold histogram.
+  - `plot_reference_stability.py --published --pwm-half-width 30 --format pdf png svg --prefix notes_`
+    writes `notes_fig3_argmax_pwm` and `notes_fig5_attribution_cosine`. The n in
+    Fig 3 is the published 1,860,140.
+- **Figs 3 and 5 from new data:** `src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000 --inter-fold`.
   - Unsplit, this takes about 15 h on one L40S. Split it into one GPU job per
     fold with `--folds K`, which writes `<exp>.part-foldsK.npz` (raw Phase 1
     sums, that fold's Phase 2 arrays and, with `--inter-fold`, the subset's
@@ -3392,11 +3406,7 @@ Outputs: `figures/preprint_v2/supp_notes/notes_fig{1..5}_*.{pdf,png}`. Data:
     inter-fold cosines and checks that every fold appears once with matching
     seeds, shuffles, peaks and subset.
   - Then plot with
-    `plot_reference_stability.py <npz> --only argmax_pwm --pwm-half-width 20 --prefix notes_fig3_`
-    and `--only attribution_cosine --prefix notes_fig5_`.
-  - `--inter-fold` adds `cosine_inter_fold_{profile,count}` (subset x fold
-    pairs x seeds) and `cosine_inter_fold_frequency_{profile,count}` (subset x
-    fold pairs).
+    `plot_reference_stability.py <npz> --only argmax_pwm attribution_cosine --pwm-half-width 20 --prefix notes_`.
   - Profile-head outputs are not bit-reproducible run to run under default
     CUDA settings (see Fig 2); count-head cosines agree to about 2e-6.
 - **Fig 4:**

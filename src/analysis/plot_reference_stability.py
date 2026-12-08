@@ -20,6 +20,9 @@ Usage:
         figures/preprint_v2/supp_notes/data/reference_stability/ENCSR220XSM.npz \
         -o figures/preprint_v2/supp_notes/ --format pdf png \
         --only argmax_pwm attribution_cosine --prefix notes_
+    # Published v1 values (no GPU rerun), as used for the preprint v2 notes:
+    python src/analysis/plot_reference_stability.py --published \
+        --pwm-half-width 30 --format pdf png svg --prefix notes_
 """
 
 import argparse
@@ -119,27 +122,32 @@ def _save(fig, output_dir, name, fmts):
 
 def plot_argmax_pwm(data, output_dir, fmts, half_width=None, name="argmax_pwm"):
     """Information-content logo of the PWM at shuffled-reference prediction argmax."""
-    import logomaker
     import pandas as pd
 
     pwm = np.asarray(data["argmax_pwm"], dtype=float)
-    n_pwm = int(data["n_pwm"])
     half = pwm.shape[1] // 2
     x = np.arange(pwm.shape[1]) - half
-    if half_width is not None and half_width < half:
-        keep = np.abs(x) <= half_width
-        pwm, x = pwm[:, keep], x[keep]
-
     ic = np.log2(4) + (pwm * np.log2(np.maximum(pwm, 1e-12))).sum(axis=0)
     heights = pd.DataFrame((pwm * ic).T, columns=list("ACGT"), index=x)
+    draw_argmax_logo(heights, int(data["n_pwm"]), output_dir, fmts, half_width, name)
+
+
+def draw_argmax_logo(heights, n_pwm, output_dir, fmts, half_width=None, name="argmax_pwm"):
+    """Draw a (position x ACGT) table of letter heights in bits as a logo."""
+    import logomaker
+
+    x = heights.index.to_numpy()
+    if half_width is not None and half_width < np.abs(x).max():
+        heights = heights.loc[np.abs(x) <= half_width]
+        x = heights.index.to_numpy()
 
     with plt.rc_context(fs.RC):
-        width_mm = 89 if (half_width or half) <= 25 else 183
+        width_mm = 89 if len(x) <= 61 else 183
         fig, ax = plt.subplots(figsize=fs.size(width_mm, 32))
         logomaker.Logo(heights, ax=ax, color_scheme="classic", baseline_width=0)
         ax.set_xlim(x[0] - 0.5, x[-1] + 0.5)
         ax.set_ylim(0, max(0.5, float(np.ceil(heights.sum(axis=1).max() * 4) / 4)))
-        step = 5 if len(x) <= 51 else 10
+        step = 5 if len(x) <= 41 else 10
         ax.set_xticks([t for t in x if t % step == 0])
         ax.set_xlabel("Position relative to predicted argmax (bp)")
         ax.set_ylabel("Bits")
@@ -147,6 +155,10 @@ def plot_argmax_pwm(data, output_dir, fmts, half_width=None, name="argmax_pwm"):
                 ha="right", va="top", fontsize=fs.SMALL_PT)
         fig.tight_layout(pad=0.3)
         _save(fig, output_dir, name, fmts)
+
+
+HEADS = (("profile", "Profile head"), ("count", "Counts head"))
+REFS = ("shuffled", "frequency")
 
 
 def plot_attribution_cosine(data, output_dir, fmts, name="attribution_cosine"):
@@ -163,37 +175,49 @@ def plot_attribution_cosine(data, output_dir, fmts, name="attribution_cosine"):
         print("No inter-fold attribution data found, skipping attribution_cosine plot")
         return
 
-    seed_color, fold_color = fs.COLORS["cat_a"], fs.COLORS["cat_b"]
-    heads = [("profile", "Profile head"), ("count", "Counts head")]
-    cells = {}
-    for head, _ in heads:
-        cells[head, "shuffled"] = {
-            "Inter-seed": data[f"cosine_inter_seed_{head}"].ravel(),
-            "Inter-fold": data[f"cosine_inter_fold_{head}"].ravel(),
+    raw = {}
+    for head, _ in HEADS:
+        raw[head, "shuffled"] = {
+            "inter_seed": data[f"cosine_inter_seed_{head}"].ravel(),
+            "inter_fold": data[f"cosine_inter_fold_{head}"].ravel(),
         }
-        cells[head, "frequency"] = {
-            "Inter-fold": data[f"cosine_inter_fold_frequency_{head}"].ravel(),
+        raw[head, "frequency"] = {
+            "inter_fold": data[f"cosine_inter_fold_frequency_{head}"].ravel(),
         }
-    allv = np.concatenate([v for c in cells.values() for v in c.values()])
+    allv = np.concatenate([v for c in raw.values() for v in c.values()])
     allv = allv[np.isfinite(allv)]
     lo = np.floor(min(np.percentile(allv, 0.1), 0) * 20) / 20
-    bins = np.arange(lo, 1.0 + 1e-9, 0.025)
+    edges = np.arange(lo, 1.0 + 1e-9, 0.025)
+    cells = {key: {k: (edges, np.histogram(v[np.isfinite(v)], bins=edges)[0])
+                   for k, v in c.items()} for key, c in raw.items()}
+    draw_attribution_cosine(cells, output_dir, fmts, name)
 
+
+def draw_attribution_cosine(cells, output_dir, fmts, name="attribution_cosine",
+                            xlim=None):
+    """Draw pre-binned histograms: cells[(head, ref)][comparison] = (edges, counts)."""
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    seed_color, fold_color = fs.COLORS["cat_a"], fs.COLORS["cat_b"]
     with plt.rc_context(fs.RC):
         fig, axes = plt.subplots(2, 2, figsize=fs.size(183, 80), sharex=True)
-        for r, (head, head_label) in enumerate(heads):
-            for c, ref in enumerate(("shuffled", "frequency")):
+        for r, (head, head_label) in enumerate(HEADS):
+            for c, ref in enumerate(REFS):
                 ax = axes[r, c]
-                for label, vals in cells[head, ref].items():
-                    vals = vals[np.isfinite(vals)]
-                    w = np.full(len(vals), 1.0 / max(len(vals), 1))
-                    if label == "Inter-fold":
-                        ax.hist(vals, bins=bins, weights=w, color=fold_color,
-                                edgecolor="none", label=label)
+                cell = cells[head, ref]
+                # Inter-fold filled underneath, inter-seed outline on top.
+                for kind in ("inter_fold", "inter_seed"):
+                    if kind not in cell:
+                        continue
+                    edges, counts = cell[kind]
+                    frac = np.asarray(counts, float) / max(np.sum(counts), 1)
+                    if kind == "inter_fold":
+                        ax.stairs(frac, edges, fill=True, color=fold_color, lw=0)
                     else:
-                        ax.hist(vals, bins=bins, weights=w, histtype="step",
-                                color=seed_color, lw=fs.LINE_PT, label=label)
-                ax.set_xlim(bins[0], 1.0)
+                        ax.stairs(frac, edges, color=seed_color, lw=fs.LINE_PT)
+                ax.set_xlim(*(xlim or (edges[0], 1.0)))
+                ax.set_ylim(bottom=0)
                 ax.locator_params(axis="y", nbins=4)
                 if r == 0:
                     ax.set_title(("Dinucleotide-shuffled references", "Frequency reference")[c],
@@ -206,16 +230,36 @@ def plot_attribution_cosine(data, output_dir, fmts, name="attribution_cosine"):
                                 xytext=(-34, 0), textcoords="offset points",
                                 ha="right", va="center", rotation=90,
                                 fontsize=fs.TEXT_PT)
-        handles, labels = axes[0, 0].get_legend_handles_labels()
-        order = [labels.index(k) for k in ("Inter-seed", "Inter-fold")]
-        from matplotlib.lines import Line2D
         handles = [Line2D([], [], color=seed_color, lw=fs.LINE_PT),
-                   handles[order[1]]]
+                   Patch(facecolor=fold_color, edgecolor="none")]
         fig.legend(handles, ["Inter-seed (fold fixed)", "Inter-fold (reference fixed)"],
                    loc="upper center", ncol=2, bbox_to_anchor=(0.55, 1.0))
         fig.subplots_adjust(left=0.12, right=0.99, top=0.88, bottom=0.12,
                             wspace=0.18, hspace=0.2)
         _save(fig, output_dir, name, fmts)
+
+
+def plot_published(published_dir, output_dir, fmts, half_width, prefix):
+    """Redraw Notes Figs 3 and 5 from the values recovered from the v1 PDF."""
+    import pandas as pd
+
+    heights = pd.read_csv(published_dir / "fig3_argmax_pwm_heights.tsv", sep="\t",
+                          index_col="position")[list("ACGT")]
+    draw_argmax_logo(heights, PUBLISHED_N_PWM, output_dir, fmts, half_width,
+                     f"{prefix}fig3_argmax_pwm")
+
+    hist = pd.read_csv(published_dir / "fig5_cosine_hist.tsv", sep="\t")
+    cells = {}
+    for (head, ref, kind), g in hist.groupby(["head", "reference", "comparison"]):
+        g = g.sort_values("bin_lo")
+        edges = np.append(g["bin_lo"].to_numpy(), g["bin_hi"].iloc[-1])
+        cells.setdefault((head, ref), {})[kind] = (edges, g["count"].to_numpy())
+    draw_attribution_cosine(cells, output_dir, fmts, f"{prefix}fig5_attribution_cosine",
+                            xlim=(-1.0, 1.0))
+
+
+# n printed in the v1 Fig 3 title.
+PUBLISHED_N_PWM = 1_860_140
 
 
 def plot_peakiness_instability(data, output_dir, fmt):
@@ -280,7 +324,14 @@ def plot_peakiness_instability(data, output_dir, fmt):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path, help="path to .npz from reference_stability.py")
+    parser.add_argument("input", type=Path, nargs="?",
+                        help="path to .npz from reference_stability.py")
+    parser.add_argument(
+        "--published", type=Path, nargs="?", const=Path("configs/supp_notes_published"),
+        default=None,
+        help="redraw Notes Figs 3 and 5 from the values extract_published_notes_figs.py "
+             "recovered from the v1 PDF (default dir: configs/supp_notes_published)",
+    )
     parser.add_argument(
         "-o", "--output-dir", type=Path, default=None,
         help="output directory (default: figures/reference_stability/)",
@@ -298,6 +349,14 @@ def main():
     parser.add_argument("--prefix", default="", help="prefix for output file names")
     args = parser.parse_args()
 
+    if args.published is not None:
+        output_dir = args.output_dir or Path("figures") / "preprint_v2" / "supp_notes"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        plot_published(args.published, output_dir, args.format, args.pwm_half_width,
+                       args.prefix)
+        return
+    if args.input is None:
+        parser.error("input npz is required unless --published is given")
     if not args.input.exists():
         raise FileNotFoundError(args.input)
 
