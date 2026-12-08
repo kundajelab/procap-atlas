@@ -146,8 +146,17 @@ deliberately left apart.
 cmyun's v30 directory has since been removed. v31 holds byte-identical CWMs
 for all 230 of our clusters, and v32 renames or changes about a third of
 them. The manuscript uses v30/v31 until later ENCODE releases.
-`hits_linked_encode_v30.tsv` uses the unmerged mapping, so its hits still
-carry both SPI names.
+The script also relabels the cluster's family name (`jaspar_name`) from v30's
+"SPI" to "ETS:CRE" (`RELABEL`). The same merge and relabel were applied to the
+mapping that `launch_link.py` reads
+(`motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`;
+originals in `unmerged_mapping/`). The 238 experiment x head
+`hits_linked_encode_v30.tsv` files that contain the cluster were relinked
+(132 count, 106 profile); their previous versions are
+`hits_linked_encode_v30.unmerged.tsv.gz`. Linking only renames hits, so hits
+from the absorbed patterns keep their own strand, which is opposite to
+`ProCap_SPI_0`'s orientation. Anything that pools hits by strand must
+re-orient them, as `metaplot_motif.py` does for seqlets.
 
 `src/bpnet/motifcompendium/export_v30_hf_bundle.py` stages this compendium
 in the layout of the HF `procap-atlas-motifs` `motifcompendium/` folder. It
@@ -2284,6 +2293,138 @@ low-abundance noise. The tissue-restricted half is gated on
 actually called) rather than summed density, which shrinks in direct
 proportion to how few tissues a motif is restricted to and so would exclude
 exactly those motifs.
+
+### Hit Density Summary
+
+Per-experiment Fi-NeMo hits per peak, behind the Results sentence comparing
+hit density with ProCapNet's ~6 motif instances per peak (Cochran et al.,
+2024). Unlike `motif_hit_density.py`, it does not split hits by motif. It
+writes one row per experiment × head with five counts, each a stricter filter
+than the one before it.
+
+```bash
+python src/analysis/hit_density_summary.py               # --workers 24 by default, ~4 min
+python src/analysis/hit_density_summary.py --workers 8 --out /path/to/out.tsv
+```
+
+Inputs are `hitcalls/bpnet/{exp}_{head}/trimcoords-*_min6bp/hits_linked_encode_v30.tsv.gz`
+(same rows as `hits_filtered`) and `peaks_qc.tsv` (the peak count; regions are
+2,114 bp around each summit, the same as ProCapNet's ±1,057 bp). The script
+drops the four uncapped experiments (ENCSR882DWM, ENCSR114HGS, ENCSR756TPG,
+ENCSR149ZRX) and ENCSR973QQI, leaving 219.
+
+Output: `figures/motif_atlas/hit_density_per_experiment.tsv`, with columns
+`experiment, head, peaks, filtered, linked, reportable, pos, pos_loci,
+pos_klf_sp, pos_etv`. The last two count `pos` hits whose `compendium_label`
+is exactly `KLF-SP` or `ETV`, the two families that dominate the count head.
+
+| column | counts |
+|---|---|
+| `filtered` | every Fi-NeMo filtered hit |
+| `linked` | hits whose local motif is in the v30 compendium |
+| `reportable` | linked hits, keeping core-promoter clusters (TBP_0, PRDM14_0, NACC2_0, SRY_0, NACC2_2) only at broad tier or better |
+| `pos` | reportable hits from positive-contribution patterns |
+| `pos_loci` | `pos` with overlapping hits merged into one locus (ProCapNet's one instance per position) |
+
+The count head has no core-promoter tiers, so all of its core-promoter hits
+are dropped from `reportable`. Raw core-promoter counts can't be reported: in
+ENCSR008TSD alone, 630k profile-head hits are untiered core-promoter calls.
+
+#### Manuscript numbers (2026-12-08 hit calls)
+
+> **Provisional.** These numbers come from the 2026-12-08 hit calls. Once the
+> hit calls are final, rerun the script and update this block. The TSV should
+> ship with the Fi-NeMo hits when they go up to Hugging Face (not done yet).
+
+Unless stated otherwise, values are the median (10th–90th percentile) over
+219 experiments.
+
+**Headline (profile head, `pos_loci`):** **9.0 motif instances per peak
+(7.1–10.6)**. Range 5.1–13.7; mean 8.9. Pooled over the atlas: 99.3 M loci in
+11.17 M peaks, which is 8.9 per peak. In 214 of 219 experiments (97.7%) the
+density is above ProCapNet's ~6.
+
+**Count head, `pos_loci`:** 13.8 per peak (11.8–15.8). Pooled: 152.9 M loci,
+13.7 per peak.
+
+Per peak, all columns:
+
+| head | filtered | linked | reportable | pos | pos_loci |
+|---|---|---|---|---|---|
+| count | 17.3 (14.6–20.4) | 16.2 (13.6–18.9) | 16.0 (13.6–18.9) | 16.0 (13.6–18.7) | 13.8 (11.8–15.8) |
+| profile | 24.5 (19.4–28.9) | 22.8 (17.3–27.4) | 11.8 (9.4–14.2) | 10.3 (8.1–12.2) | 9.0 (7.1–10.6) |
+
+Peaks per experiment: 51,232 (28,625–72,557); range 2,759–99,499.
+
+Supporting fractions (profile / count):
+
+| quantity | profile | count |
+|---|---|---|
+| filtered hits linked to the v30 compendium | 94.2% (86.3–97.6%) | 94.8% (87.0–99.2%) |
+| linked hits dropped as sub-broad core-promoter calls | 48.1% (34.1–58.6%) | 0.0% (0.0–2.3%) |
+| reportable hits from negative-contribution patterns | 13.8% (4.8–20.5%) | 0% (max 4.8%) |
+| `pos` hits kept as separate loci after merging overlaps | 87.5% (85.5–89.7%) | 85.5% (83.4–87.7%) |
+
+Robustness:
+- Profile-head density does not track library size: Spearman ρ = −0.04
+  (p = 0.58) against the number of peaks.
+- The two heads' densities are uncorrelated across experiments: ρ = 0.06
+  (p = 0.38).
+- The lowest count-head densities, 0.96 and 2.0 per peak, come from
+  ENCSR675RBN and ENCSR353JON. Both are `red_low_reads` (about 3,000 peaks
+  each), and only 49% and 21% of their hits link to the compendium. Their
+  profile heads look normal. Excluding both experiments leaves the medians
+  unchanged at one decimal place (13.8 and 9.0). It moves the 10th percentiles
+  slightly: count 11.8 → 11.9, profile 7.1 → 7.2.
+
+KLF-SP and ETV in the count head (`pos_klf_sp + pos_etv` over `pos`):
+- Together they are **55.8% (38.7–65.2%)** of reportable positive count-head
+  hits: KLF-SP 26.3% (16.7–33.9%), ETV 27.9% (18.9–36.3%). Pooled over the
+  atlas: 53.4%.
+- On the basis of all filtered hits, which is the basis of the earlier 57%
+  from ENCSR008TSD, the share is 51.9% (35.7–61.4%). ENCSR008TSD (56.7%) is
+  above the atlas median.
+- They are the two most frequent labels in 181 of 219 experiments, and the
+  majority of hits in 149 (68%). Per peak, the median is 8.6 KLF-SP/ETV
+  `pos` hits, against 6.9 for all other families combined.
+- Their share does **not** predict count-head density across experiments
+  (Spearman ρ = 0.06, p = 0.42). Say the count head is "dominated by"
+  KLF-SP and ETV, not that its density is "driven by" them.
+- ENCSR675RBN and ENCSR353JON have no KLF-SP or ETV hits at all (their top
+  label is E2F). These are the same two low-read outliers as above.
+- For comparison, the share in the profile head is 46.5% (32.8–56.9%).
+
+Paste-ready sentences:
+
+> Across the 219 capped experiments, the profile head called a median of 9.0
+> motif instances per peak (10th–90th percentile, 7.1–10.6) within the
+> 2,114-bp window around each summit. This count includes only
+> positive-contribution hits linked to a v30 compendium motif, excludes
+> core-promoter hits below the broad confidence tier, and merges overlapping
+> hits into one instance. That is somewhat higher than the roughly six
+> predictive motif instances per peak reported for ProCapNet's profile task,
+> which used 15 hand-thresholded motifs (Cochran et al., 2024).
+
+Optional count-head sentence:
+
+> The count head's hits were denser (median 13.8 per peak; 11.8–15.8), and
+> more than half of them were KLF/SP or ETV-family motifs (median 55.8%;
+> 38.7–65.2%).
+
+Before using these numbers, note:
+- The ProCapNet figure is from PMC11160661: "PRO-cap peaks on average
+  contained six predictive motif instances that matched on average three
+  unique motifs". ProCapNet reported no counts-task density. The comparison is
+  approximate, because ProCapNet used a 15-motif vocabulary and this count
+  uses the full compendium.
+- CLIPNET (PMC10979970) reports only seqlet totals, about 0.6 seqlets per
+  element per task. That isn't comparable, so don't cite it here.
+- Earlier notes put the negative-pattern share at 15–30% (from 3
+  experiments), the share kept after merging at about 86% / 92%, and the
+  KLF/SP + ETV share at 57% (ENCSR008TSD only). The atlas-wide values above
+  replace them.
+- Medians are over experiments: each experiment counts once, whatever its
+  peak count.
 
 ## Manuscript Figure Style
 
