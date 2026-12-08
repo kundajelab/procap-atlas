@@ -446,7 +446,7 @@ def main():
     parser.add_argument(
         "--output-dir",
         type=Path,
-        help="default: plots/bpnet/reference_pool/<experiment>/<point>/<candidate-mode>",
+        help="default: figures/bpnet/reference_pool/<experiment>/<point>/<candidate-mode>",
     )
     parser.add_argument("--min-hamming-fraction", type=float, default=0.1)
     parser.add_argument("--plot-format", choices=("png", "pdf", "svg"), default="pdf")
@@ -478,7 +478,7 @@ def main():
     output_dir = (
         args.output_dir.expanduser()
         if args.output_dir is not None
-        else Path("plots/bpnet/reference_pool")
+        else Path("figures/bpnet/reference_pool")
         / args.experiment
         / args.point_region.replace(":", "_").replace(",", "")
         / args.candidate_mode

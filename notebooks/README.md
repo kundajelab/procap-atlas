@@ -205,7 +205,7 @@ experiments, since a differential-locus comparison is inherently about the
 same genomic window under two conditions.
 
 Output lands under
-`plots/bpnet/locus_viewer_dual/{EXP_ID_A}_vs_{EXP_ID_B}/{REGION}/`: one
+`figures/bpnet/locus_viewer_dual/{EXP_ID_A}_vs_{EXP_ID_B}/{REGION}/`: one
 combined `locus_viewer_dual_summary.pdf`, and each experiment's raw
 prediction/attributions in its own `{exp_id}/locus_viewer_arrays.npz` --
 the same filename and array layout `save_locus_viewer_outputs` already
@@ -500,7 +500,7 @@ uv run --frozen --group notebook python \
 ```
 
 Outputs are written by default to
-`plots/bpnet/reference_pool/<experiment>/<point>/<candidate-mode>/`:
+`figures/bpnet/reference_pool/<experiment>/<point>/<candidate-mode>/`:
 
 - `selected_references.npz`: selected one-hot references and candidate indices.
 - `selected_reference_metrics.tsv`: selected candidate activity summaries.

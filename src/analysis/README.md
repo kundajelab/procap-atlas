@@ -52,7 +52,7 @@ python src/analysis/compare_bpnet_cherimoya.py --min-reads 10000000
 Outputs:
 
 ```text
-plots/bpnet_vs_cherimoya/bpnet_vs_cherimoya_{metric}.pdf
+figures/bpnet_vs_cherimoya/bpnet_vs_cherimoya_{metric}.pdf
 ```
 
 Reads the consolidated TSVs at `performance_metrics/{bpnet,cherimoya}/procap-atlas_performance_metrics.tsv`
@@ -79,7 +79,7 @@ python src/analysis/compare_cherimoya_versions.py --min-reads 10000000
 Outputs:
 
 ```text
-plots/cherimoya_versions/{version_a}_vs_{version_b}_{metric}.pdf
+figures/cherimoya_versions/{version_a}_vs_{version_b}_{metric}.pdf
 ```
 
 Unlike the BPNet comparison, all four Cherimoya benchmark metrics
