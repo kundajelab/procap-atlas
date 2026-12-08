@@ -22,7 +22,7 @@ restricted	ProCap_POU_0	POU:SOX	False	POU:SOX	OCT-SOX
 restricted	ProCap_POU_1	POU2F2	False	POU2F2	OCT
 restricted	ProCap_TCF_0	NEUROG	False	NEUROG	NEUROD
 restricted	ProCap_FOX_1	ARID	False	ARID	FOX
-restricted	ProCap_REL-NFKB_0	RELA + REL	False	RELA	NF-$\kappa$B
+restricted	ProCap_REL-NFKB_0	RELA + REL	False	RELA	NF-$\mathrm{\kappa}$B
 restricted	ProCap_GATA-SIX_0	GATA	False	GATA	GATA
 restricted	ProCap_TCF_1	TCF12	False	TCF12	E2A/HEB
 restricted	ProCap_KLF-SP::ETV_0	ZBTB8A	False	ZBTB8A	SP/KLF::ETS

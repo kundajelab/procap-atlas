@@ -1092,8 +1092,10 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
 - Which cluster goes in which slot is the `preprint_slot` column of
   `configs/figure2_v30_exemplars.tsv`. Its `display_name` column is the
   logo caption: the core promoter element (CA-Inr, TATA, TA-Inr) or a
-  well-known factor/complex name (AP-1, NF-Y, NF-$\kappa$B, ...) in place
-  of the v30 cluster name. Mathtext is allowed. A blank falls back to the
+  well-known factor/complex name (AP-1, NF-Y, NF-κB, ...) in place
+  of the v30 cluster name. A `$...$` run (e.g. `NF-$\mathrm{\kappa}$B`) is drawn
+  with mathtext and the rest in Helvetica, so only the Greek letter comes
+  from the math font. A blank falls back to the
   cluster name.
 - The paper uses the merged CWMs (`*_cluster_averages_mixed.h5`, v30's own
   CWM pooled over both heads), as in the command above. The head-specific

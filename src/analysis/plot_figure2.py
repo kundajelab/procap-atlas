@@ -1032,6 +1032,25 @@ PREPRINT_LABEL_CLEARANCE = 1.5  # pt between a label's baseline and the glyph be
 PREPRINT_LABEL_MIN_BASELINE = 5.6  # pt: a 7 pt label's cap height plus a hair, so it stays on the artboard
 
 
+def preprint_label(fig, renderer, x: float, y: float, text: str):
+    """Draw a preprint label at figure fraction (x, y) on its baseline.
+
+    Only the `$...$` runs go through mathtext; the rest is plain text. A
+    label passed to mathtext whole is set in the math font (DejaVu) when the
+    PDF uses core fonts, so "NF-$\\mathrm{\\kappa}$B (B + lymph)" would stand
+    out from every other Helvetica label. Returns (text artists, width in pt).
+    """
+    runs, x_pt = [], 0.0
+    for piece in re.split(r"(\$[^$]+\$)", text):
+        if not piece:
+            continue
+        t = fig.text(x + x_pt / (fig.get_figwidth() * 72), y, piece, fontsize=PREPRINT_LABEL_PT,
+                     color=PREPRINT_INK, va="baseline", ha="left")
+        runs.append(t)
+        x_pt += t.get_window_extent(renderer).width * 72 / fig.dpi
+    return runs, x_pt
+
+
 def preprint_caption(r, band: str) -> str:
     """One-line preprint-style label: 'NAME' or 'NAME (GI + liver)'.
 
@@ -1137,9 +1156,8 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
 
                 # Label: preprint baseline, unless the glyphs under its span reach it
                 text = preprint_caption(r, band)
-                t = fig.text(s.label_x / W, 1 - s.label_baseline / H, text,
-                             fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK, va="baseline", ha="left")
-                width_pt = t.get_window_extent(renderer).width * 72 / fig.dpi
+                runs, width_pt = preprint_label(fig, renderer, s.label_x / W,
+                                                1 - s.label_baseline / H, text)
                 bp = s.logo_w / len(df)
                 first = int(np.floor((s.label_x - s.logo_x) / bp))
                 last = int(np.ceil((s.label_x + width_pt - s.logo_x) / bp))
@@ -1161,7 +1179,8 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
                                           f"{(ymax - ymin) / (top - ymin):.0%} under the label")
                         else:
                             new = max(glyph_top - PREPRINT_LABEL_CLEARANCE, PREPRINT_LABEL_MIN_BASELINE)
-                            t.set_y(1 - new / H)
+                            for t in runs:
+                                t.set_y(1 - new / H)
                             raised.append(f"{text} ({slot}): {s.label_baseline:.2f} -> {new:.2f}")
 
                 axm = fig.add_axes(box(s.metaplot_x, s.metaplot_top, s.metaplot_w, s.metaplot_h))
