@@ -522,9 +522,12 @@ def concentration_null(draws: pd.DataFrame, swap: pd.DataFrame, motif_class: str
     return row, obs, d
 
 
-# Panels d-e sit in the preprint's d-e axes boxes, but use the manuscript
-# style (figure_style.py: 7/6 pt text, 0.5 pt axes) rather than the preprint's
-# 92%-scaled matplotlib defaults (9.2/8.3 pt), so d-e match a-c's 7 pt labels.
+# Panels d-e sit in the preprint's d-e axes boxes and use the manuscript style
+# (figure_style.py: 0.5 pt axes, Helvetica), but keep the preprint's type sizes:
+# its 10/9 pt matplotlib text placed at 92.1 % -> 9.21 pt ticks and axis labels,
+# 8.29 pt legends and annotations on this artboard.
+DE_TICK_PT = 9.21
+DE_ANN_PT = 8.29
 PREPRINT_DE_AXES = {"d": (43.74, 380.90, 197.80, 145.65),   # x, top, w, h (artboard pt)
                     "e": (317.21, 380.90, 197.80, 145.65)}
 PREPRINT_DE_LETTERS = {"d": (1.74, 383.93), "e": (281.88, 383.93)}  # x, baseline
@@ -532,7 +535,10 @@ PREPRINT_DE_LETTERS = {"d": (1.74, 383.93), "e": (281.88, 383.93)}  # x, baselin
 
 def preprint_de_rc() -> dict:
     keep = ("font.", "family", "unicode", "pdf.")
-    return {k: v for k, v in fs.RC.items() if not any(t in k for t in keep)}
+    rc = {k: v for k, v in fs.RC.items() if not any(t in k for t in keep)}
+    rc.update({"axes.labelsize": DE_TICK_PT, "xtick.labelsize": DE_TICK_PT,
+               "ytick.labelsize": DE_TICK_PT, "legend.fontsize": DE_ANN_PT})
+    return rc
 
 
 def preprint_rarefaction(ax, curves: pd.DataFrame, mark_k: int = 5) -> None:
@@ -552,14 +558,14 @@ def preprint_rarefaction(ax, curves: pd.DataFrame, mark_k: int = 5) -> None:
     ax.set_xlim(left=0)
     ax.set_ylim(bottom=0, top=total * 1.08)
     ax.text(ax.get_xlim()[1], total, f" {total:.0f}", va="center", ha="left",
-            fontsize=fs.SMALL_PT, clip_on=False)
+            fontsize=DE_ANN_PT, clip_on=False)
     uni = all_cls[(all_cls["scheme"] == "uniform") & (all_cls["k"] == mark_k)]
     if len(uni):
         y = float(uni["mean"].iloc[0])
         ax.plot([mark_k], [y], "o", color="#333333", ms=3, zorder=5)
         ax.annotate(f"{mark_k} experiments\n{y / total:.0%} of lexicon", xy=(mark_k, y),
                     xytext=(16, 4), textcoords="offset points", ha="left", va="bottom",
-                    fontsize=fs.SMALL_PT, arrowprops=dict(arrowstyle="-", lw=fs.AXIS_PT, color="#333333"))
+                    fontsize=DE_ANN_PT, arrowprops=dict(arrowstyle="-", lw=fs.AXIS_PT, color="#333333"))
     ax.set_xlabel("Experiments sampled")
     ax.set_ylabel("Motifs recovered")
     ax.legend(loc="lower right")
@@ -579,9 +585,9 @@ def preprint_concentration(ax, draws: pd.DataFrame, swap: pd.DataFrame,
     ax.axvline(obs, color=fs.COLORS["observed"], lw=1.5, zorder=5)
     ax.set_xlim(right=max(ax.get_xlim()[1], obs + 1.5))
     ax.text(obs - 0.6, ax.get_ylim()[1] * 0.97, f"observed\n{obs}", color=fs.COLORS["observed"],
-            fontsize=fs.SMALL_PT, ha="right", va="top")
+            fontsize=DE_ANN_PT, ha="right", va="top")
     ax.text(obs - 0.6, 0.03, f"p < {1.0 / (len(d) + 1):.3f}", transform=ax.get_xaxis_transform(),
-            fontsize=fs.SMALL_PT, ha="right", va="bottom")
+            fontsize=DE_ANN_PT, ha="right", va="bottom")
     ax.set_xlabel("Motifs confined to a single tissue group")
     ax.set_ylabel("Permutations")
     ax.legend(loc="upper left")
@@ -1010,7 +1016,7 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
 # are in configs/figure2_preprint_layout.tsv. All read from the preprint PDF.
 PREPRINT_ARTBOARD = (524.07, 556.77)
 PREPRINT_LABEL_PT = 7.0
-PREPRINT_LETTER_PT = fs.LETTER_PT  # 8 pt bold (was 12 in the preprint)
+PREPRINT_LETTER_PT = 12.0  # the preprint's panel letters (v1 Figure 2 and Figure 1)
 PREPRINT_INK = "#231f20"
 PREPRINT_HEADER_FILL = "#f7eaf5"
 PREPRINT_RULE = "#808080"
@@ -1022,13 +1028,19 @@ PREPRINT_HEADERS = [  # (letter, letter baseline, box top, text x, text baseline
 PREPRINT_HEADER_BOX = (20.08, 143.19, 16.17)  # x, width, height
 PREPRINT_RULES = [((1.64, 176.11), (521.32, 176.11)), ((1.64, 138.33), (175.90, 138.33)),
                   ((175.91, 3.12), (175.91, 138.33))]
-PREPRINT_LABEL_CLEARANCE = 0.6  # pt between a raised label's baseline and the glyph below
+PREPRINT_LABEL_CLEARANCE = 1.5  # pt between a label's baseline and the glyph below
 PREPRINT_LABEL_MIN_BASELINE = 5.6  # pt: a 7 pt label's cap height plus a hair, so it stays on the artboard
 
 
 def preprint_caption(r, band: str) -> str:
-    """One-line preprint-style label: 'NAME' or 'NAME (GI + liver)'."""
-    name = str(r.jaspar_name)
+    """One-line preprint-style label: 'NAME' or 'NAME (GI + liver)'.
+
+    NAME is the row's `display_name` (configs/figure2_v30_exemplars.tsv: the
+    core promoter element or a well-known factor/complex name such as AP-1)
+    when set, else the v30 cluster name.
+    """
+    shown = getattr(r, "display_name", None)
+    name = str(shown).strip() if isinstance(shown, str) and shown.strip() else str(r.jaspar_name)
     if band != "restricted":
         return name
     parts = [p for p in str(getattr(r, "lineage", "") or "").split(",") if p and p != "nan"]
@@ -1135,12 +1147,22 @@ def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwa
                 if len(under):
                     glyph_top = s.logo_top + (ymax - under.max()) / (ymax - ymin) * s.logo_h
                     if s.label_baseline > glyph_top - PREPRINT_LABEL_CLEARANCE:
-                        # Raised clear of the glyphs, but never off the artboard
-                        new = max(glyph_top - PREPRINT_LABEL_CLEARANCE, PREPRINT_LABEL_MIN_BASELINE)
-                        t.set_y(1 - new / H)
-                        note = "" if new == glyph_top - PREPRINT_LABEL_CLEARANCE else \
-                            " (top of artboard: still overlaps the logo, nudge by hand)"
-                        raised.append(f"{text} ({slot}): {s.label_baseline:.2f} -> {new:.2f}{note}")
+                        if s.label_baseline < 2 * PREPRINT_LABEL_MIN_BASELINE:
+                            # Top row: the label cannot rise, so it keeps the row's
+                            # baseline and the logo is shortened under it. Raising
+                            # the y-limit to T puts the tallest glyph under the label
+                            # at fraction (T - u) / (T - ymin) below the box top;
+                            # solve for the fraction f that clears the baseline.
+                            f = (s.label_baseline + PREPRINT_LABEL_CLEARANCE - s.logo_top) / s.logo_h
+                            u = float(under.max())
+                            top = (u - f * ymin) / (1 - f)
+                            ax.set_ylim(ymin, top)
+                            raised.append(f"{text} ({slot}): logo shortened to "
+                                          f"{(ymax - ymin) / (top - ymin):.0%} under the label")
+                        else:
+                            new = max(glyph_top - PREPRINT_LABEL_CLEARANCE, PREPRINT_LABEL_MIN_BASELINE)
+                            t.set_y(1 - new / H)
+                            raised.append(f"{text} ({slot}): {s.label_baseline:.2f} -> {new:.2f}")
 
                 axm = fig.add_axes(box(s.metaplot_x, s.metaplot_top, s.metaplot_w, s.metaplot_h))
                 compendium_name = f"{posneg}_patterns.{int(r.cluster_final)}"

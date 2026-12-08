@@ -72,6 +72,16 @@ def load_groups(experiments: list[str], biosample_groups: Path | None) -> dict[s
     return {e: tissue.get(e) for e in experiments}
 
 
+# S3 type sizes, set so the printed sizes match the preprint S3's a/b panels when
+# the 183 mm page is placed at 6.5 in: ticks and axis labels 6.7 pt, legends and
+# annotations 6.0 pt, letters 11.0 pt. (The preprint's c/d were drawn at a
+# larger scale; one scale is used for all four panels here.)
+S3_PLACED = 6.5 * 72 / (fs.WIDTH_2COL_MM / 25.4 * 72)
+S3_TICK_PT = 6.7 / S3_PLACED
+S3_ANN_PT = 6.0 / S3_PLACED
+S3_LETTER_PT = 11.0 / S3_PLACED
+
+
 def assemble_s3(in_dir: Path, concentration_dir: Path, out_stem: Path) -> None:
     """Supplementary Figure S3: discovery concentration (a, b), top-k tissue
     naming (c) and differential accuracy against its ceiling (d)."""
@@ -87,6 +97,18 @@ def assemble_s3(in_dir: Path, concentration_dir: Path, out_stem: Path) -> None:
     ceiling = read(in_dir / "cross_celltype_differential_ceiling.tsv")
 
     fs.apply()
+    rc = {"xtick.labelsize": S3_TICK_PT, "ytick.labelsize": S3_TICK_PT,
+          "axes.labelsize": S3_TICK_PT, "legend.fontsize": S3_ANN_PT}
+    small_pt = fs.SMALL_PT  # the drawing helpers read fs.SMALL_PT for annotations
+    fs.SMALL_PT = S3_ANN_PT
+    try:
+        with plt.rc_context(rc):
+            _draw_s3(conc, topk, ceiling, out_stem)
+    finally:
+        fs.SMALL_PT = small_pt
+
+
+def _draw_s3(conc, topk, ceiling, out_stem: Path) -> None:
     fig = plt.figure(figsize=fs.size(183, 140))
     # left leaves room for panel c's tick-row names ("peaks retained"), which
     # sit left of its y axis below the y label.
@@ -113,7 +135,7 @@ def assemble_s3(in_dir: Path, concentration_dir: Path, out_stem: Path) -> None:
     print(f"ceiling through-origin slope = {slope:.3f}", file=sys.stderr)
 
     for ax, letter in zip((ax_a, ax_b, ax_c, ax_d), "abcd"):
-        fs.panel_letter(ax, letter)
+        fs.panel_letter(ax, letter).set_fontsize(S3_LETTER_PT)
 
     out_stem.parent.mkdir(parents=True, exist_ok=True)
     for ext in ("pdf", "png"):

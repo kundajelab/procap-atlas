@@ -7,6 +7,8 @@ hitcalls/
 # figures/: only the manuscript figures are tracked (see README "Figures").
 /figures/*
 !/figures/preprint_v2/
+# Regenerable schematic renders (copied into fig1/).
+/figures/preprint_v2/fig1a_schematic/figure/out/
 !/figures/bpnet_vs_cherimoya/
 !/figures/cherimoya_versions/
 !/figures/benchmark/

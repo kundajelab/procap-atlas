@@ -50,10 +50,15 @@ def main():
             rows["display_rc"] = rows["v30_name"].map(flags).fillna(False).astype(bool)
             if "preprint_slot" in want.columns:  # plot_figure2.py --preprint-layout
                 rows["preprint_slot"] = rows["v30_name"].map(dict(zip(want["v30_name"], want["preprint_slot"])))
+            if "display_name" in want.columns:  # Figure 2a-c captions (plot_figure2.py preprint_caption)
+                shown = rows["v30_name"].map(dict(zip(want["v30_name"], want["display_name"])))
+                rows["display_name"] = shown.where(shown.notna() & (shown.astype(str).str.strip() != ""),
+                                                   rows["jaspar_name"])
             name = "motif_exemplars_profile_core.tsv" if band == "profile" else f"motif_exemplars_count_{band}.tsv"
             rows.drop(columns=["v30_name"]).to_csv(args.fig_dir / name, sep="\t", index=False)
             if band == "profile":
-                rows[["cluster_final", "jaspar_name"]].rename(columns={"jaspar_name": "name"}).to_csv(
+                rows[["cluster_final", "display_name" if "display_name" in rows else "jaspar_name"]].set_axis(
+                    ["cluster_final", "name"], axis=1).to_csv(
                     args.fig_dir / "profile_names.tsv", sep="\t", index=False)
             print(f"{band}: {len(rows)} rows -> {args.fig_dir / name}")
     if missing_all:

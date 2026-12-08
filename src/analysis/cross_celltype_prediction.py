@@ -1106,7 +1106,7 @@ def draw_differential_ceiling(ax, quads: pd.DataFrame) -> float:
         # diagonal is empty by construction (model rarely beats replicates).
         ax.text(hi * 0.03, hi * 0.80,
                 f"{dropped} of {len(quads):,} omitted "
-                "(ceiling \u2264 0)",
+                "(ceiling$\\leq$0)",  # mathtext: core Helvetica has no \u2264 glyph
                 fontsize=fs.SMALL_PT, color=ink, va="center", ha="left",
                 bbox=box, zorder=6)
     ax.legend(loc="upper left")

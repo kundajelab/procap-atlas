@@ -220,8 +220,10 @@ def draw_attribution_cosine(cells, output_dir, fmts, name="attribution_cosine",
                 ax.set_ylim(bottom=0)
                 ax.locator_params(axis="y", nbins=4)
                 if r == 0:
+                    # 8.7 pt printed, as in the preprint's Notes Fig 5, at the
+                    # 183 mm page's 6.5 in placement.
                     ax.set_title(("Dinucleotide-shuffled references", "Frequency reference")[c],
-                                 pad=4)
+                                 pad=4, fontsize=8.7 * fs.WIDTH_2COL_MM / 25.4 / 6.5)
                 if r == 1:
                     ax.set_xlabel("Pairwise attribution cosine similarity")
                 if c == 0:

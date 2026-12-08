@@ -1044,9 +1044,12 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
 
 - Panels d-e (lexicon growth, single-tissue-group null) come from the same
   `motif_rarefaction_*`/`motif_concentration_*` tables as the standalone b/c
-  panels. The preprint drew them as matplotlib figures at rc-default sizes,
-  placed at 92.1%, so `preprint_de_rc()` scales every font, line and tick by
-  that factor. Axes are 197.80 x 145.65 pt at x 43.74 (d) and 317.21 (e),
+  panels. They use the manuscript style (0.5 pt axes), but keep the
+  preprint's type sizes: its 10/9 pt matplotlib text placed at 92.1%, so
+  `preprint_de_rc()` sets ticks and axis labels to `DE_TICK_PT` (9.21 pt)
+  and legends and annotations to `DE_ANN_PT` (8.29 pt). Panel letters are
+  12 pt (`PREPRINT_LETTER_PT`), as in the preprint's Figures 1 and 2.
+  Axes are 197.80 x 145.65 pt at x 43.74 (d) and 317.21 (e),
   top 380.90. As in the preprint, d has no title and e shows only the
   observed count and permutation p; the fold-change and concentration block
   of the standalone panel is left out.
@@ -1057,7 +1060,11 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
   7 pt and panel letters 12 pt bold. The per-slot hand nudges (about 1 pt)
   are kept.
 - Which cluster goes in which slot is the `preprint_slot` column of
-  `configs/figure2_v30_exemplars.tsv`.
+  `configs/figure2_v30_exemplars.tsv`. Its `display_name` column is the
+  logo caption: the core promoter element (CA-Inr, TATA, TA-Inr) or a
+  well-known factor/complex name (AP-1, NF-Y, NF-$\kappa$B, ...) in place
+  of the v30 cluster name. Mathtext is allowed. A blank falls back to the
+  cluster name.
 - The paper uses the merged CWMs (`*_cluster_averages_mixed.h5`, v30's own
   CWM pooled over both heads), as in the command above. The head-specific
   h5s are per-head rebuilds. With the merged ones the preprint headers'
@@ -1068,10 +1075,10 @@ python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir 
 - Logos fill their box: every position across the width, the tallest stack
   to the top. Metaplots use a symmetric y-axis, so the zero line sits
   mid-box. There are no `n=` annotations.
-- Each label keeps its preprint position unless this logo's glyphs would
-  run into it, in which case it is raised just clear. A top-row label cannot
-  go above the artboard; any overlap left there is logged ("nudge by
-  hand").
+- Each label keeps its preprint position unless this logo's glyphs come
+  within 1.5 pt of its baseline, in which case it is raised just clear. A
+  top-row label cannot rise, so it keeps the row's baseline and the logo
+  under it is shortened instead (NRF1, about 90%). Both cases are logged.
 - Text is Helvetica (PDF core font, not embedded), so it stays editable. The
   PNG preview falls back to DejaVu Sans, which is wider, so judge text fit
   from the PDF.
@@ -2287,6 +2294,10 @@ uv run --extra sherlock --frozen python src/analysis/plot_cross_celltype_figure.
 - c and d come from `figures/cross_celltype_all198/cross_celltype_{topk,differential_ceiling}.tsv`
   (`--in-dir`).
 - Output: `figures/preprint_v2/figS3/figS3.{pdf,png}`.
+- Type sizes (`S3_TICK_PT`, `S3_ANN_PT`, `S3_LETTER_PT`) are set so the printed
+  sizes match the preprint S3's a-b panels at 6.5 in: ticks and axis labels
+  6.7 pt, legends and annotations 6.0 pt, letters 11.0 pt. The preprint's c-d
+  were drawn at a larger scale; here all four panels share one.
 - Rerun `motif_group_concentration.py` or `cross_celltype_prediction.py` (in
   Slurm) only when their inputs change.
 - Panel c's tables predate the 21-group tissue scheme that a-b use, so it
@@ -3366,7 +3377,9 @@ The attribution and MoDISco SLURM launchers for the five model variants live in
 Outputs: `figures/preprint_v2/supp_notes/notes_fig{1..5}_*.{pdf,png}`. Data:
 `figures/preprint_v2/supp_notes/data/`.
 
-- **Fig 1:** `plot_gata_investigation.py`.
+- **Fig 1:** `plot_gata_investigation.py`. Its type sizes (`SEQLETS_PT`,
+  `CAPTION_PT`, `PERCENT_PT`, `YLABEL_PT`, `LETTER_PT`) match the preprint's
+  printed sizes at 6.5 in.
   - Extract `modisco/bpnet/*_count.modisco.tar` outside the repo and pass the
     directories to `--modisco-dirs`.
   - CWMs are drawn as vector logos from `modisco/bpnet/<stem>.modisco.h5`

@@ -45,6 +45,14 @@ CLASS_COLORS = {
     "enhancer": fs.COLORS["cat_b"],
     "other": "#7f7f7f",
 }
+# Type sizes, set so the printed sizes match the preprint's supp-note figure
+# (fig_gata_investigation) when the 183 mm page is placed at 6.5 in.
+PLACED = 6.5 * 72 / (fs.WIDTH_2COL_MM / 25.4 * 72)
+SEQLETS_PT = 7.8 / PLACED   # "N seqlets" above each logo
+CAPTION_PT = 7.3 / PLACED   # logo captions, bar categories, ticks, legend
+PERCENT_PT = 6.3 / PLACED   # bar-top percentages
+YLABEL_PT = 8.4 / PLACED
+LETTER_PT = 12.5 / PLACED
 TRIM_THRESHOLD = 0.3  # tfmodisco-lite report trimming
 TRIM_FLANK = 2  # bp of context kept on each side of the trimmed core
 
@@ -273,13 +281,13 @@ def panel_peak_classes(ax, csv_path: Path):
             if val > 3:
                 ax.text(
                     bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.8,
-                    f"{val:.0f}%", ha="center", va="bottom", fontsize=fs.SMALL_PT,
+                    f"{val:.0f}%", ha="center", va="bottom", fontsize=PERCENT_PT,
                 )
 
     ax.set_xticks(x)
     ax.set_xticklabels([PEAK_CLASS_LABELS.get(k, k) for k in present], ha="center")
     ax.tick_params(axis="x", length=0)
-    ax.set_ylabel("Regions (%)")
+    ax.set_ylabel("Regions (%)", fontsize=YLABEL_PT)
     ax.set_ylim(0, 80)
     ax.set_yticks([0, 20, 40, 60, 80])
     ax.legend(ncol=3, loc="upper left", bbox_to_anchor=(0, 1.08))
@@ -403,6 +411,10 @@ def main():
     )
     args = parser.parse_args()
     fs.apply()
+    matplotlib.rcParams.update({
+        "axes.titlesize": SEQLETS_PT, "axes.labelsize": CAPTION_PT,
+        "xtick.labelsize": CAPTION_PT, "ytick.labelsize": CAPTION_PT,
+        "legend.fontsize": CAPTION_PT})
 
     has_peak_classes = args.peak_class_csv and args.peak_class_csv.exists()
     n_models = len(args.modisco_dirs)
@@ -416,8 +428,8 @@ def main():
         panel_gata_logos(logo_axes, args.modisco_dirs, args.h5_dir)
         ax_bars = fig.add_subplot(gs[1])
         panel_peak_classes(ax_bars, args.peak_class_csv)
-        fig.text(0.01, 0.985, "a", fontsize=fs.LETTER_PT, fontweight="bold", va="top")
-        fs.panel_letter(ax_bars, "b")
+        fig.text(0.01, 0.985, "a", fontsize=LETTER_PT, fontweight="bold", va="top")
+        fs.panel_letter(ax_bars, "b").set_fontsize(LETTER_PT)
     else:
         fig = plt.figure(figsize=fs.size(183, 40))
         gs = GridSpec(1, n_models, figure=fig, wspace=0.25)
