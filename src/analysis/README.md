@@ -2328,22 +2328,84 @@ The count head has no core-promoter tiers, so all of its core-promoter hits
 are dropped from `reportable`. Raw core-promoter counts can't be reported: in
 ENCSR008TSD alone, 630k profile-head hits are untiered core-promoter calls.
 
-Results from the 2026-12-08 hit calls, median (10th–90th percentile) per peak
-over 219 experiments:
+#### Manuscript numbers (2026-12-08 hit calls)
+
+> **Provisional.** These numbers come from the 2026-12-08 hit calls. Once the
+> hit calls are final, rerun the script and update this block. The TSV should
+> ship with the Fi-NeMo hits when they go up to Hugging Face (not done yet).
+
+Unless stated otherwise, values are the median (10th–90th percentile) over
+219 experiments.
+
+**Headline (profile head, `pos_loci`):** **9.0 motif instances per peak
+(7.1–10.6)**. Range 5.1–13.7; mean 8.9. Pooled over the atlas: 99.3 M loci in
+11.17 M peaks, which is 8.9 per peak. In 214 of 219 experiments (97.7%) the
+density is above ProCapNet's ~6.
+
+**Count head, `pos_loci`:** 13.8 per peak (11.8–15.8). Pooled: 152.9 M loci,
+13.7 per peak.
+
+Per peak, all columns:
 
 | head | filtered | linked | reportable | pos | pos_loci |
 |---|---|---|---|---|---|
 | count | 17.3 (14.6–20.4) | 16.2 (13.6–18.9) | 16.0 (13.6–18.9) | 16.0 (13.6–18.7) | 13.8 (11.8–15.8) |
 | profile | 24.5 (19.4–28.9) | 22.8 (17.3–27.4) | 11.8 (9.4–14.2) | 10.3 (8.1–12.2) | 9.0 (7.1–10.6) |
 
-The manuscript quotes the profile-head `pos_loci` median, the closest match
-to ProCapNet's profile-task count. ProCapNet used 15 hand-thresholded motifs,
-while this count spans the whole compendium vocabulary, so the two aren't
-strictly comparable. ProCapNet reported no counts-task density.
+Peaks per experiment: 51,232 (28,625–72,557); range 2,759–99,499.
 
-These numbers are provisional until the hit calls are final. Rerun the script
-on the final calls; its TSV should ship with the Fi-NeMo hits when they are
-uploaded to Hugging Face (not done yet).
+Supporting fractions (profile / count):
+
+| quantity | profile | count |
+|---|---|---|
+| filtered hits linked to the v30 compendium | 94.2% (86.3–97.6%) | 94.8% (87.0–99.2%) |
+| linked hits dropped as sub-broad core-promoter calls | 48.1% (34.1–58.6%) | 0.0% (0.0–2.3%) |
+| reportable hits from negative-contribution patterns | 13.8% (4.8–20.5%) | 0% (max 4.8%) |
+| `pos` hits kept as separate loci after merging overlaps | 87.5% (85.5–89.7%) | 85.5% (83.4–87.7%) |
+
+Robustness:
+- Profile-head density does not track library size: Spearman ρ = −0.04
+  (p = 0.58) against the number of peaks.
+- The two heads' densities are uncorrelated across experiments: ρ = 0.06
+  (p = 0.38).
+- The lowest count-head densities, 0.96 and 2.0 per peak, come from
+  ENCSR675RBN and ENCSR353JON. Both are `red_low_reads` (about 3,000 peaks
+  each), and only 49% and 21% of their hits link to the compendium. Their
+  profile heads look normal. Excluding both experiments leaves the medians
+  unchanged at one decimal place (13.8 and 9.0). It moves the 10th percentiles
+  slightly: count 11.8 → 11.9, profile 7.1 → 7.2.
+
+Paste-ready sentences:
+
+> Across the 219 capped experiments, the profile head called a median of 9.0
+> motif instances per peak (10th–90th percentile, 7.1–10.6) within the
+> 2,114-bp window around each summit. This count includes only
+> positive-contribution hits linked to a v30 compendium motif, excludes
+> core-promoter hits below the broad confidence tier, and merges overlapping
+> hits into one instance. That is somewhat higher than the roughly six
+> predictive motif instances per peak reported for ProCapNet's profile task,
+> which used 15 hand-thresholded motifs (Cochran et al., 2024).
+
+Optional count-head sentence:
+
+> The count head's hits were denser (median 13.8 per peak; 11.8–15.8).
+
+Before using these numbers, note:
+- The ProCapNet figure is from PMC11160661: "PRO-cap peaks on average
+  contained six predictive motif instances that matched on average three
+  unique motifs". ProCapNet reported no counts-task density. The comparison is
+  approximate, because ProCapNet used a 15-motif vocabulary and this count
+  uses the full compendium.
+- CLIPNET (PMC10979970) reports only seqlet totals, about 0.6 seqlets per
+  element per task. That isn't comparable, so don't cite it here.
+- That KLF/SP and ETV make up 57% of count-head hits has been checked only in
+  ENCSR008TSD. Don't attribute the count head's density to them atlas-wide
+  until that has been checked across all experiments.
+- Earlier notes put the negative-pattern share at 15–30% (from 3 experiments)
+  and the share kept after merging at about 86% / 92%. The atlas-wide values
+  in the table above replace them.
+- Medians are over experiments: each experiment counts once, whatever its
+  peak count.
 
 ## Manuscript Figure Style
 
