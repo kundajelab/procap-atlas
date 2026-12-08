@@ -16,7 +16,7 @@ ubiquitous	ProCap_NRF1_0	NRF1	False	NRF1	NRF1
 ubiquitous	ProCap_ZNF-THAP_0	ZNF143	False	ZNF143	ZNF143
 ubiquitous	ProCap_MITF-USF_0	TFEC	False	TFEC	USF/MITF
 ubiquitous	ProCap_ZBED1_0	BANP	False	BANP	ZBED1
-ubiquitous	ProCap_SPI_0	ELK1:SREBF2	False	ELK1:SREBF2	SPI
+ubiquitous	ProCap_SPI_0	ELK1:SREBF2	False	ELK1:SREBF2	ETS:CRE
 restricted	ProCap_MEF_0	MEF2	False	MEF2	MEF2
 restricted	ProCap_POU_0	POU:SOX	False	POU:SOX	OCT-SOX
 restricted	ProCap_POU_1	POU2F2	False	POU2F2	OCT

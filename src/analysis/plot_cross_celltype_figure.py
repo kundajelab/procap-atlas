@@ -112,7 +112,7 @@ def _draw_s3(conc, topk, ceiling, out_stem: Path) -> None:
     fig = plt.figure(figsize=fs.size(183, 140))
     # left leaves room for panel c's tick-row names ("peaks retained"), which
     # sit left of its y axis below the y label.
-    gs = fig.add_gridspec(2, 2, left=0.105, right=0.985, bottom=0.09, top=0.965,
+    gs = fig.add_gridspec(2, 2, left=0.125, right=0.985, bottom=0.09, top=0.965,
                           hspace=0.36, wspace=0.26)
     ax_a, ax_b = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
     ax_c, ax_d = fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[1, 1])

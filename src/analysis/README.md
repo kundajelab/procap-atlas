@@ -128,6 +128,36 @@ turns it into exemplar tables. Pass `--compendium-dir`, `--annotation-tsv`
 and, for metaplots, `--metaplot-mapping-tsv
 "motifcompendium/encode_v30_procap/figure_format/motifcompendium_{head}_pattern_to_cluster.tsv"`
 (`{head}` is filled in per band). Outputs: `figures/motif_atlas/encode_v30/`.
+
+The export then gets one cluster merge from
+`src/bpnet/motifcompendium/merge_figure_format_clusters.py`. v30 split the
+ETS:CRE composite (`CCGGAAGTGACGT`: a class I ETS site directly followed by a
+CRE half-site) into `ProCap_SPI_0` and its reverse complement
+`ProCap_SPI::ATF-CREB_0`. Their CWMs agree at cosine 0.99, they share no
+count-head experiments, and together they cover 132 experiments, the same
+single cluster as v1's "ELK1:SREBF2". v30's "SPI" label is a mis-annotation:
+the motif lacks SPI1/PU.1's A-rich 5' flank. The script folds the second
+cluster into `ProCap_SPI_0`, rebuilds the per-head CWM with each pattern
+strand-aligned, and keeps the untouched export in `figure_format_unmerged/`.
+Only pairs listed in its `MERGES` are merged. The roughly 30 other
+near-duplicate pairs are mostly small KLF/SP GC-box variants, which are
+deliberately left apart.
+
+cmyun's v30 directory has since been removed. v31 holds byte-identical CWMs
+for all 230 of our clusters, and v32 renames or changes about a third of
+them. The manuscript uses v30/v31 until later ENCODE releases.
+`hits_linked_encode_v30.tsv` uses the unmerged mapping, so its hits still
+carry both SPI names.
+
+`src/bpnet/motifcompendium/export_v30_hf_bundle.py` stages this compendium
+in the layout of the HF `procap-atlas-motifs` `motifcompendium/` folder. It
+writes `motifcompendium/encode_v30_procap/hf_bundle/`, adding to the export
+MEME files (signed CWMs, as in the earlier build), trimmed fwd/rev SVG logos,
+logo paths and an HTML summary. It uploads nothing.
+
+The Figure 2 / S3 / supplementary notes Fig 1 rebuild (merge, rarefaction,
+concentration and plots; about 10 min, CPU) is
+`sbatch src/analysis/rebuild_manuscript_figures.sbatch`.
 An exemplar table's optional `display_rc` column (set in the config) draws
 that cluster's logo reverse-complemented and mirrors its metaplot, for
 clusters whose canonical orientation puts initiation on the other strand
