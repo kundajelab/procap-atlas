@@ -205,7 +205,7 @@ experiments, since a differential-locus comparison is inherently about the
 same genomic window under two conditions.
 
 Output lands under
-`plots/bpnet/locus_viewer_dual/{EXP_ID_A}_vs_{EXP_ID_B}/{REGION}/`: one
+`figures/bpnet/locus_viewer_dual/{EXP_ID_A}_vs_{EXP_ID_B}/{REGION}/`: one
 combined `locus_viewer_dual_summary.pdf`, and each experiment's raw
 prediction/attributions in its own `{exp_id}/locus_viewer_arrays.npz` --
 the same filename and array layout `save_locus_viewer_outputs` already
@@ -213,6 +213,41 @@ uses in the single-locus notebook, one directory per experiment, so nothing
 downstream needs a second format to read. Raw arrays are always saved in
 their original units regardless of any display scaling/clipping used above,
 matching `clip_track_arrays`.
+
+## Manuscript dual-locus figure (Fig. 1e, Fig. S2)
+
+`run_dual_locus_figure.py` draws the dual-locus comparison in the shared
+manuscript style (`src/analysis/figure_style.py`). It reuses the dual-locus
+notebook's computation (`locus_viewer.py`); only the drawing differs. The figure has:
+- A left label column: the biosample once per block, horizontal track names.
+- Shared y-scales rounded to a round number, with ticks at `0` and one top value.
+- Shaded, labelled motif columns read from a TSV.
+- Optional TSS arrows.
+
+```bash
+uv run --extra sherlock --extra hf --frozen python notebooks/run_dual_locus_figure.py \
+  all --exp-a ENCSR342WAR --exp-b ENCSR083AMN \
+  --region chr2:181680497-181680896 --reverse-complement \
+  --motifs configs/figure1e_motifs.tsv --tss 181680517:-:NEUROD1 \
+  --out figures/preprint_v2/fig1e_figS2 --name fig1e_neurod1
+```
+
+- Steps: `compute` runs the 7-fold ensemble and DeepLIFT (a GPU job, about
+  2 min) and caches the raw arrays in `<out>/cache/`. `plot` redraws from the
+  cache, and `all` does both.
+- `--seqlets` also writes JASPAR-annotated seqlet calls for cross-checking.
+- Motif TSV: `name`, `start`, `end`, 1-based inclusive hg38 coordinates;
+  `#` comments are allowed.
+- `--tss POS:STRAND[:LABEL]` (repeatable) draws a bent arrow and a dashed guide.
+- `--extra hf` is required, because `locus_viewer.py` imports `huggingface_hub`.
+- The job for both manuscript loci is
+  `figures/preprint_v2/fig1e_figS2/run_fig1e_figS2.sbatch`.
+  - Fig. S2 compares ileum ENCSR618ZHM with heart left ventricle ENCSR676YGJ,
+    chr2:97869480-97869650.
+  - `--tss 97869536:+ --tss 97869620:+`.
+- `configs/figure1e_motifs.tsv` and `configs/figureS2_motifs.tsv` were read off
+  the v1 preprint panels and checked against the hg38 sequence. Confirm them
+  before final use.
 
 ## BPNet Locus Diagnostics
 
@@ -465,7 +500,7 @@ uv run --frozen --group notebook python \
 ```
 
 Outputs are written by default to
-`plots/bpnet/reference_pool/<experiment>/<point>/<candidate-mode>/`:
+`figures/bpnet/reference_pool/<experiment>/<point>/<candidate-mode>/`:
 
 - `selected_references.npz`: selected one-hot references and candidate indices.
 - `selected_reference_metrics.tsv`: selected candidate activity summaries.

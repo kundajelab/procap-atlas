@@ -24,6 +24,8 @@ Usage:
     python src/bpnet/hitcall/launch_link.py --head profile --head count
     python src/bpnet/hitcall/launch_link.py --min-reads 20000000
     python src/bpnet/hitcall/launch_link.py --min-trim-len 6  # match hitcall/launch.py's floor
+    python src/bpnet/hitcall/launch_link.py --min-trim-len 6 --head profile --head count \
+        --compendium-dir motifcompendium/encode_v30_procap --out-name hits_linked_encode_v30.tsv
 """
 
 import argparse
@@ -99,6 +101,30 @@ def main():
             "directory rather than the plain {model_dir_name}_{head}/ one."
         ),
     )
+    parser.add_argument(
+        "--out-name",
+        type=str,
+        default="hits_linked.tsv",
+        help=(
+            "output filename, forwarded to link_hits_to_compendium.py and used "
+            "for the already-linked skip check (default: hits_linked.tsv)"
+        ),
+    )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help="must match call_hits_bpnet.py's --output-tag, if any",
+    )
+    parser.add_argument(
+        "-e",
+        "--experiment",
+        type=str,
+        action="append",
+        default=None,
+        metavar="ID",
+        help="only these experiment(s); repeatable (default: every experiment in the config)",
+    )
     args = parser.parse_args()
 
     heads = args.head if args.head is not None else ["profile"]
@@ -106,6 +132,11 @@ def main():
     with open(CONFIG_PATH) as f:
         config = yaml.safe_load(f)
     experiments = list(config["experiments"].keys())
+    if args.experiment:
+        unknown = sorted(set(args.experiment) - set(experiments))
+        if unknown:
+            sys.exit(f"Error: not in config: {', '.join(unknown)}")
+        experiments = [e for e in experiments if e in args.experiment]
 
     read_counts_df = pd.read_csv(
         N_READS_PATH, sep="\t", usecols=["experiment", "total_reads"]
@@ -127,7 +158,7 @@ def main():
 
         for head in heads:
             _, hits_dir, _, suffix = resolve_experiment_paths(
-                exp_id, head, args.min_trim_len
+                exp_id, head, args.min_trim_len, output_tag=args.output_tag
             )
 
             hits_filtered = hits_dir / "hits_filtered.tsv"
@@ -136,12 +167,14 @@ def main():
                 skipped_missing += 1
                 continue
 
-            hits_linked = hits_dir / "hits_linked.tsv"
+            hits_linked = hits_dir / args.out_name
             if compressed_io.exists(hits_linked):
                 skipped_done += 1
                 continue
 
-            job_name = f"bpnet_hitcall_link_{exp_id}_{head}{suffix}"
+            out_stem = Path(args.out_name).name.split(".")[0]
+            out_suffix = "" if out_stem == "hits_linked" else f"_{out_stem}"
+            job_name = f"bpnet_hitcall_link_{exp_id}_{head}{suffix}{out_suffix}".replace("/", "_")
             link_cmd = (
                 f"uv run --project {REPO_ROOT} --extra sherlock --frozen python {LINK_SCRIPT} "
                 f"-e {exp_id} --head {head} -v"
@@ -149,7 +182,11 @@ def main():
             if args.min_trim_len is not None:
                 link_cmd += f" --min-trim-len {args.min_trim_len}"
             if args.compendium_dir is not None:
-                link_cmd += f" --compendium-dir {args.compendium_dir}"
+                link_cmd += f" --compendium-dir {Path(args.compendium_dir).resolve()}"
+            if args.out_name != "hits_linked.tsv":
+                link_cmd += f" --out-name {args.out_name}"
+            if args.output_tag:
+                link_cmd += f" --output-tag {args.output_tag}"
             link_cmd += f" {args.link_args}"
 
             sbatch_script = textwrap.dedent(f"""\

@@ -461,7 +461,7 @@ wheels = [
 [[package]]
 name = "finemo"
 version = "0.41"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/kundajelab/Fi-NeMo.git?rev=457a71f10b54f04ef8f333eb1ad92a931bf76871#457a71f10b54f04ef8f333eb1ad92a931bf76871" }
 dependencies = [
     { name = "h5py", marker = "sys_platform == 'linux' or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya') or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'emscripten' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock')" },
     { name = "hdf5plugin", marker = "sys_platform == 'linux' or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya') or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'emscripten' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock')" },
@@ -477,10 +477,6 @@ dependencies = [
     { name = "torch", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'linux' and extra == 'extra-18-procap-atlas-local-sherlock') or (extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock')" },
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya') or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'emscripten' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock')" },
     { name = "tqdm", marker = "sys_platform == 'linux' or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya') or (sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'emscripten' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock') or (sys_platform == 'win32' and extra == 'extra-18-procap-atlas-local-cherimoya' and extra == 'extra-18-procap-atlas-local-sherlock')" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/dc/a1/d0eaf4e2530ecc9018d6d901a5903db22ef16bf00bc7a91e3f768c16501d/finemo-0.41.tar.gz", hash = "sha256:f8d06a7c53e80ef5f7b39bc913c899a900950e545104ce7cbda2a7101bb3b92e", size = 85766, upload-time = "2025-10-03T13:49:41.84Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/eb/a6/bb0c4ee46b6db6c13e457904eda7068f21f8e23fc23f9a6c5aadd36b0b0b/finemo-0.41-py3-none-any.whl", hash = "sha256:c719b7bd5b1e6244896b1299e0057d7cc40641f3e4233efdecf1dd5e58964b41", size = 58612, upload-time = "2025-10-03T13:49:40.282Z" },
 ]
 
 [[package]]
@@ -1836,7 +1832,7 @@ notebook = [
 requires-dist = [
     { name = "bpnet-lite", specifier = ">=1.0.0" },
     { name = "cherimoya", marker = "sys_platform == 'linux' and extra == 'cherimoya'", git = "https://github.com/jmschrei/cherimoya.git?rev=73ce51841b6af672bcd423b969ce6f06dd40fc9d" },
-    { name = "finemo", marker = "sys_platform == 'linux'" },
+    { name = "finemo", marker = "sys_platform == 'linux'", git = "https://github.com/kundajelab/Fi-NeMo.git?rev=457a71f10b54f04ef8f333eb1ad92a931bf76871" },
     { name = "huggingface-hub", marker = "extra == 'hf'" },
     { name = "joblib" },
     { name = "jupyter-client" },

@@ -135,7 +135,16 @@ src/procapnet/    Legacy ProCapNet benchmark helper
 tests/            Unit tests
 data/             Gitignored downloaded and processed data
 models/           Gitignored trained model artifacts
+figures/          Plot outputs; only manuscript figures are tracked
 ```
+
+All plot outputs go under `figures/`; there is no separate `plots/` directory.
+Git tracks only `figures/preprint_v2/` (preprint figures and their small input
+caches), the `figure2_*` PDFs/PNGs in `figures/motif_atlas/encode_v30/`, and
+the small benchmark comparison folders `figures/benchmark/`,
+`figures/bpnet_vs_cherimoya/` and `figures/cherimoya_versions/`. Everything
+else under `figures/`, including data tables and diagnostic plots, is
+gitignored. Add a manuscript figure by writing it under `figures/preprint_v2/`.
 
 After download and preprocessing, `data/` contains the hg38 reference, raw
 ENCODE inputs, processed strand BigWigs, processed peaks, filtered peaks, union

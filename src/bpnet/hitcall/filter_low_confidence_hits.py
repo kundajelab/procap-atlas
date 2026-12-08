@@ -339,6 +339,20 @@ def detect_low_confidence_cutoff(
     )
 
 
+def local_motifs_for_clusters(mapping_path, experiment, clusters, flag):
+    """This experiment's local motif names that map to any of `clusters`."""
+    if not compressed_io.exists(mapping_path):
+        print(
+            f"Error: {flag} needs {mapping_path} "
+            "(src/bpnet/motifcompendium/build_encode_mapping.py)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    mapping = pd.read_csv(compressed_io.resolve(mapping_path), sep="\t")
+    mapping = mapping[mapping["experiment"] == experiment]
+    return set(mapping.loc[mapping["compendium_motif_name"].isin(clusters), "local_motif_name"])
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -475,6 +489,24 @@ def main():
             "Inr-shaped problems (cwm_similarity structurally blind) need "
             "different scoping mechanisms, not one or the other atlas-wide. "
             "Only used when --score-column " + SEQLET_CONFIDENCE_COLUMN
+        ),
+    )
+    parser.add_argument(
+        "--exclude-compendium-clusters",
+        type=str,
+        action="append",
+        default=None,
+        metavar="COMPENDIUM_MOTIF_NAME",
+        help=(
+            "never apply the hit_seqlet_confidence floor to whichever of this "
+            "experiment's local motifs map to these MotifCompendium cluster(s), "
+            "even if another scoping option selects them; repeatable. Resolved "
+            "through the same mapping as --seqlet-compendium-clusters. For the "
+            "core-promoter motifs (TATA, TA-Inr, CA-Inr), whose hits are "
+            "instead ranked by tier_core_promoter_hits.py: on top of a score "
+            "cutoff the corroboration floor removed real (PRO-cap positioned) "
+            "TA-Inr hits without raising precision. Only used when "
+            "--score-column " + SEQLET_CONFIDENCE_COLUMN
         ),
     )
     parser.add_argument(
@@ -631,11 +663,22 @@ def main():
             "reliable histogram)"
         ),
     )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "must match call_hits_bpnet.py's --output-tag, if any -- resolves "
+            "that run's tagged hits directory (a tag may include a "
+            "lambda_{value} subdirectory, e.g. TAG/lambda_0.8)"
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
     exp_dir, hits_dir, _, _ = resolve_experiment_paths(
-        args.experiment, args.head, args.min_trim_len, args.model_dir
+        args.experiment, args.head, args.min_trim_len, args.model_dir,
+        args.output_tag,
     )
 
     hits_path = resolve_hits_path(
@@ -832,26 +875,14 @@ def main():
         # motif names for the given compendium cluster(s) instead, and union
         # them into restricted_motifs -- verified motif identity standing in
         # for a cwm_similarity signal that's structurally blind here.
+        mapping_path = (
+            Path(args.compendium_mapping_tsv)
+            if args.compendium_mapping_tsv
+            else (args.compendium_dir or REPO_ROOT / "motifcompendium" / "bpnet") / f"motifcompendium_{args.head}_pattern_to_cluster.tsv"
+        )
         if args.seqlet_compendium_clusters:
-            mapping_path = (
-                Path(args.compendium_mapping_tsv)
-                if args.compendium_mapping_tsv
-                else (args.compendium_dir or REPO_ROOT / "motifcompendium" / "bpnet") / f"motifcompendium_{args.head}_pattern_to_cluster.tsv"
-            )
-            if not compressed_io.exists(mapping_path):
-                print(
-                    f"Error: --seqlet-compendium-clusters needs {mapping_path} "
-                    "(run src/bpnet/motifcompendium/cluster_motifs.py first)",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            mapping = pd.read_csv(compressed_io.resolve(mapping_path), sep="\t")
-            mapping = mapping[mapping["experiment"] == args.experiment]
-            compendium_motifs = set(
-                mapping.loc[
-                    mapping["compendium_motif_name"].isin(args.seqlet_compendium_clusters),
-                    "local_motif_name",
-                ]
+            compendium_motifs = local_motifs_for_clusters(
+                mapping_path, args.experiment, args.seqlet_compendium_clusters, "--seqlet-compendium-clusters"
             )
             if args.verbose:
                 print(
@@ -878,6 +909,8 @@ def main():
         # its real-data validation (K562/neuron, both recovering exactly
         # their 3 hand-confirmed motifs).
         if args.seqlet_background_excess_only:
+            if args.output_tag:
+                sys.exit("Error: --seqlet-background-excess-only doesn't support --output-tag yet")
             excess_kwargs = {}
             if args.seqlet_background_min_gap_ratio is not None:
                 excess_kwargs["min_gap_ratio"] = args.seqlet_background_min_gap_ratio
@@ -903,9 +936,23 @@ def main():
                 else restricted_motifs | background_excess_motifs
             )
 
+        excluded_motifs = set()
+        if args.exclude_compendium_clusters:
+            excluded_motifs = local_motifs_for_clusters(
+                mapping_path, args.experiment, args.exclude_compendium_clusters, "--exclude-compendium-clusters"
+            )
+            if args.verbose:
+                print(
+                    f"Excluding {len(excluded_motifs)} motif(s) mapped to "
+                    f"{args.exclude_compendium_clusters} from {SEQLET_CONFIDENCE_COLUMN}: "
+                    f"{sorted(excluded_motifs)}"
+                )
+
         out_of_scope_motifs = []
         for motif_name, group in hits.groupby("motif_name", sort=False):
-            if restricted_motifs is not None and motif_name not in restricted_motifs:
+            if motif_name in excluded_motifs or (
+                restricted_motifs is not None and motif_name not in restricted_motifs
+            ):
                 out_of_scope_motifs.append(motif_name)
                 continue
             if len(group) < args.min_total_hits:
@@ -920,8 +967,9 @@ def main():
         if args.verbose and out_of_scope_motifs:
             print(
                 f"\n{len(out_of_scope_motifs)} motif(s) left completely untouched "
-                f"(not selected by --seqlet-low-similarity-only, "
-                f"--seqlet-compendium-clusters, or --seqlet-background-excess-only): "
+                f"(excluded by --exclude-compendium-clusters, or not selected by "
+                f"--seqlet-low-similarity-only, --seqlet-compendium-clusters, or "
+                f"--seqlet-background-excess-only): "
                 f"{out_of_scope_motifs}"
             )
     else:

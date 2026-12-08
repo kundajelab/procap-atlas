@@ -4,7 +4,20 @@ tmp/
 
 # Large workflow outputs and local scratch copies of cluster results
 hitcalls/
-figures/
+# figures/: only the manuscript figures are tracked (see README "Figures").
+/figures/*
+!/figures/preprint_v2/
+# Regenerable schematic renders (copied into fig1/).
+/figures/preprint_v2/fig1a_schematic/figure/out/
+!/figures/bpnet_vs_cherimoya/
+!/figures/cherimoya_versions/
+!/figures/benchmark/
+!/figures/motif_atlas/
+/figures/motif_atlas/*
+!/figures/motif_atlas/encode_v30/
+/figures/motif_atlas/encode_v30/*
+!/figures/motif_atlas/encode_v30/figure2_*.pdf
+!/figures/motif_atlas/encode_v30/figure2_*.png
 /motifcompendium/
 notebooks/plots/
 /attributions/

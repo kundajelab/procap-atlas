@@ -38,21 +38,24 @@ from pathlib import Path
 
 import h5py
 import matplotlib.pyplot as plt
+import re
+
 import numpy as np
 import pandas as pd
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from motif_redundancy import trim_cwm  # noqa: E402
+import figure_style as fs  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MC_DIR = REPO_ROOT / "motifcompendium" / "bpnet"
 DEFAULT_DIR = REPO_ROOT / "figures" / "motif_atlas"
 
 SCHEME_STYLE = {
-    "diverse": dict(color="#1b7837", lw=1.8, ls="-", label="diverse (round-robin tissues)"),
+    "diverse": dict(color=fs.COLORS["diverse"], lw=1.8, ls="-", label="diverse (round-robin tissues)"),
     "uniform": dict(color="#777777", lw=1.2, ls="-", label="uniform (random)"),
-    "redundant": dict(color="#b2182b", lw=1.8, ls="--", label="redundant (one tissue first)"),
+    "redundant": dict(color=fs.COLORS["redundant"], lw=1.8, ls="--", label="redundant (one tissue first)"),
 }
 
 # Tissue labels as they should read in a figure, not as _biosample_groups.py
@@ -252,7 +255,7 @@ def load_cwm(h5_path: Path, cluster_id: int, posneg: str = "pos") -> np.ndarray 
 def trimmed_cwm(
     h5_path: Path, cluster_id: int, posneg: str = "pos",
     threshold: float = 0.3, min_len: int = 8, pad: int = 1,
-    pad_to: int | None = None,
+    pad_to: int | None = None, reverse_complement: bool = False,
 ) -> pd.DataFrame | None:
     """Trimmed CWM as a logomaker-ready frame, or None if the cluster is absent.
 
@@ -262,11 +265,14 @@ def trimmed_cwm(
     narrower than a 10bp one -- which makes it impossible to pick a single
     text size on a slide. Padding equalizes the glyph scale instead of
     equalizing the axes. Never truncates: a `pad_to` below the trimmed length
-    is ignored, so signal is not silently cropped.
+    is ignored, so signal is not silently cropped. `reverse_complement`
+    draws the cluster in the other orientation (see display_rc()).
     """
     cwm = load_cwm(h5_path, cluster_id, posneg)
     if cwm is None:
         return None
+    if reverse_complement:
+        cwm = cwm[::-1, ::-1].copy()
     start, end = trim_cwm(cwm.T, threshold=threshold, min_len=min_len)
     start, end = max(0, start - pad), min(len(cwm), end + pad)
     df = pd.DataFrame(cwm[start:end], columns=["A", "C", "G", "T"])
@@ -279,6 +285,28 @@ def trimmed_cwm(
                        ignore_index=True)
         assert len(df) == pad_to, (len(df), pad_to)
     return df
+
+
+def display_rc(row) -> bool:
+    """An exemplar row's `display_rc` flag: draw its logo reverse-complemented and
+    mirror its metaplot, for clusters whose canonical orientation puts
+    initiation on the opposite strand (e.g. v30's CA-Inr/TA-Inr clusters)."""
+    v = getattr(row, "display_rc", False)
+    return str(v).strip().lower() in ("true", "1", "yes")
+
+
+def cached_metaplot(cache_dir, key: str, compute):
+    """compute() -> (sense, antisense, n), memoized as an .npz under cache_dir."""
+    if cache_dir is None:
+        return compute()
+    path = Path(cache_dir) / (re.sub(r"[^A-Za-z0-9_.-]+", "_", key) + ".npz")
+    if path.exists():
+        z = np.load(path)
+        return z["sense"], z["antisense"], int(z["n"])
+    sense, antisense, n = compute()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, sense=sense, antisense=antisense, n=n)
+    return sense, antisense, n
 
 
 def max_trimmed_len(specs, trim_kwargs) -> int:
@@ -405,6 +433,59 @@ def panel_concentration(
     biosample_swap: pd.DataFrame | None = None,
     title: str = "c   Discovery is lineage-confined",
 ) -> None:
+    row, obs, d = concentration_null(draws, swap, motif_class)
+
+    bins = np.arange(d.min() - 0.5, max(d.max(), obs) + 1.5, 1.0)
+    ax.hist(d, bins=bins, color="#bbbbbb", edgecolor="white", lw=0.3,
+            label=f"degree-preserving null\n(n={len(d)} permutations)")
+    # Headroom for the legend, which sits upper-left because the null mode
+    # does. Without it the mode's bar runs into the legend text -- and the mode
+    # moves whenever the grouping changes, so this cannot be a fixed limit.
+    counts, _ = np.histogram(d, bins=bins)
+    ax.set_ylim(top=counts.max() * 1.28)
+    ax.axvline(obs, color=fs.COLORS["observed"], lw=2, zorder=5)
+    # Directly beside the line rather than on an arrow: the arrow's tail
+    # landed on the legend, which sits upper-left because the null mode does.
+    ax.text(
+        obs - 0.8, ax.get_ylim()[1] * 0.97, f"observed\n{obs}",
+        color=fs.COLORS["observed"], fontsize=8, fontweight="bold", ha="right", va="top",
+    )
+
+    # Against the swap null's own mean, not the exact Poisson-binomial
+    # expectation (8.50 -> 5.3x). Both are correct and they differ, so the
+    # label has to say which null it means or it contradicts the text.
+    null_mean = float(row["null_single_group_mean"])
+    parts = [
+        f"{obs} vs {null_mean:.1f} expected",
+        f"{obs / null_mean:.1f}× vs degree-preserving null",
+        f"p < {1.0 / (len(d) + 1):.3f}",
+        f"tissue concentration {row['swap_concentration']:.2f}",
+    ]
+    if biosample_swap is not None and len(biosample_swap):
+        brow = biosample_swap[biosample_swap["motif_class"] == motif_class]
+        if len(brow):
+            parts.append(
+                f"biosample concentration {brow.iloc[0]['swap_concentration']:.2f}"
+            )
+    # Anchored to the observed line in data coordinates, not to 0.97 of the
+    # axes: the line sits at the right edge, so an axes-fraction anchor put the
+    # last line of text underneath it.
+    ax.set_xlim(right=max(ax.get_xlim()[1], obs + 1.5))
+    ax.text(
+        obs - 1.2, 0.42, "\n".join(parts),
+        transform=ax.get_xaxis_transform(), ha="right", va="top", fontsize=7.5,
+    )
+
+    ax.set_xlabel("Motifs confined to a single tissue group")
+    ax.set_ylabel("Permutations")
+    ax.set_title(title, loc="left", fontweight="bold", fontsize=10)
+    ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+def concentration_null(draws: pd.DataFrame, swap: pd.DataFrame, motif_class: str):
+    """(swap-null row, observed single-group count, null draws), checked to be
+    from the same motif_group_concentration.py run."""
     sub = swap[swap["motif_class"] == motif_class]
     if not len(sub):
         raise ValueError(
@@ -438,51 +519,78 @@ def panel_concentration(
             "both are written together."
         )
 
+    return row, obs, d
+
+
+# Panels d-e sit in the preprint's d-e axes boxes and use the manuscript style
+# (figure_style.py: 0.5 pt axes, Helvetica), but keep the preprint's type sizes:
+# its 10/9 pt matplotlib text placed at 92.1 % -> 9.21 pt ticks and axis labels,
+# 8.29 pt legends and annotations on this artboard.
+DE_TICK_PT = 9.21
+DE_ANN_PT = 8.29
+PREPRINT_DE_AXES = {"d": (43.74, 380.90, 197.80, 145.65),   # x, top, w, h (artboard pt)
+                    "e": (317.21, 380.90, 197.80, 145.65)}
+PREPRINT_DE_LETTERS = {"d": (1.74, 383.93), "e": (281.88, 383.93)}  # x, baseline
+
+
+def preprint_de_rc() -> dict:
+    keep = ("font.", "family", "unicode", "pdf.")
+    rc = {k: v for k, v in fs.RC.items() if not any(t in k for t in keep)}
+    rc.update({"axes.labelsize": DE_TICK_PT, "xtick.labelsize": DE_TICK_PT,
+               "ytick.labelsize": DE_TICK_PT, "legend.fontsize": DE_ANN_PT})
+    return rc
+
+
+def preprint_rarefaction(ax, curves: pd.DataFrame, mark_k: int = 5) -> None:
+    """Figure 2d: panel_rarefaction's curves in the manuscript style, with no
+    title (the panel letter stands alone) and the k-experiment annotation
+    above-right of its point, where the preprint has it."""
+    all_cls = curves[curves["motif_class"] == "__all__"]
+    total = float(all_cls["n_clusters_total"].iloc[0])
+    for scheme, style in SCHEME_STYLE.items():
+        sub = all_cls[all_cls["scheme"] == scheme].sort_values("k")
+        if not len(sub):
+            continue
+        ax.plot(sub["k"], sub["mean"], **{**style, "lw": style["lw"] * 0.6})
+        if {"lo", "hi"} <= set(sub.columns):
+            ax.fill_between(sub["k"], sub["lo"], sub["hi"], color=style["color"], alpha=0.13, lw=0)
+    ax.axhline(total, color="black", lw=fs.AXIS_PT, ls=":", zorder=1)
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0, top=total * 1.08)
+    ax.text(ax.get_xlim()[1], total, f" {total:.0f}", va="center", ha="left",
+            fontsize=DE_ANN_PT, clip_on=False)
+    uni = all_cls[(all_cls["scheme"] == "uniform") & (all_cls["k"] == mark_k)]
+    if len(uni):
+        y = float(uni["mean"].iloc[0])
+        ax.plot([mark_k], [y], "o", color="#333333", ms=3, zorder=5)
+        ax.annotate(f"{mark_k} experiments\n{y / total:.0%} of lexicon", xy=(mark_k, y),
+                    xytext=(16, 4), textcoords="offset points", ha="left", va="bottom",
+                    fontsize=DE_ANN_PT, arrowprops=dict(arrowstyle="-", lw=fs.AXIS_PT, color="#333333"))
+    ax.set_xlabel("Experiments sampled")
+    ax.set_ylabel("Motifs recovered")
+    ax.legend(loc="lower right")
+
+
+def preprint_concentration(ax, draws: pd.DataFrame, swap: pd.DataFrame,
+                           motif_class: str = "TF-matched") -> None:
+    """Figure 2e: the null histogram, the observed line and its count, and the
+    permutation p in the lower right -- the preprint's content;
+    panel_concentration's fold-change/concentration block is left out."""
+    row, obs, d = concentration_null(draws, swap, motif_class)
     bins = np.arange(d.min() - 0.5, max(d.max(), obs) + 1.5, 1.0)
-    ax.hist(d, bins=bins, color="#bbbbbb", edgecolor="white", lw=0.3,
+    ax.hist(d, bins=bins, color=fs.COLORS["null"], edgecolor="white", lw=0.3,
             label=f"degree-preserving null\n(n={len(d)} permutations)")
-    # Headroom for the legend, which sits upper-left because the null mode
-    # does. Without it the mode's bar runs into the legend text -- and the mode
-    # moves whenever the grouping changes, so this cannot be a fixed limit.
     counts, _ = np.histogram(d, bins=bins)
     ax.set_ylim(top=counts.max() * 1.28)
-    ax.axvline(obs, color="#b2182b", lw=2, zorder=5)
-    # Directly beside the line rather than on an arrow: the arrow's tail
-    # landed on the legend, which sits upper-left because the null mode does.
-    ax.text(
-        obs - 0.8, ax.get_ylim()[1] * 0.97, f"observed\n{obs}",
-        color="#b2182b", fontsize=8, fontweight="bold", ha="right", va="top",
-    )
-
-    # Against the swap null's own mean, not the exact Poisson-binomial
-    # expectation (8.50 -> 5.3x). Both are correct and they differ, so the
-    # label has to say which null it means or it contradicts the text.
-    null_mean = float(row["null_single_group_mean"])
-    parts = [
-        f"{obs} vs {null_mean:.1f} expected",
-        f"{obs / null_mean:.1f}× vs degree-preserving null",
-        f"p < {1.0 / (len(d) + 1):.3f}",
-        f"tissue concentration {row['swap_concentration']:.2f}",
-    ]
-    if biosample_swap is not None and len(biosample_swap):
-        brow = biosample_swap[biosample_swap["motif_class"] == motif_class]
-        if len(brow):
-            parts.append(
-                f"biosample concentration {brow.iloc[0]['swap_concentration']:.2f}"
-            )
-    # Anchored to the observed line in data coordinates, not to 0.97 of the
-    # axes: the line sits at the right edge, so an axes-fraction anchor put the
-    # last line of text underneath it.
+    ax.axvline(obs, color=fs.COLORS["observed"], lw=1.5, zorder=5)
     ax.set_xlim(right=max(ax.get_xlim()[1], obs + 1.5))
-    ax.text(
-        obs - 1.2, 0.42, "\n".join(parts),
-        transform=ax.get_xaxis_transform(), ha="right", va="top", fontsize=7.5,
-    )
-
+    ax.text(obs - 0.6, ax.get_ylim()[1] * 0.97, f"observed\n{obs}", color=fs.COLORS["observed"],
+            fontsize=DE_ANN_PT, ha="right", va="top")
+    ax.text(obs - 0.6, 0.03, f"p < {1.0 / (len(d) + 1):.3f}", transform=ax.get_xaxis_transform(),
+            fontsize=DE_ANN_PT, ha="right", va="bottom")
     ax.set_xlabel("Motifs confined to a single tissue group")
     ax.set_ylabel("Permutations")
-    ax.set_title(title, loc="left", fontweight="bold", fontsize=10)
-    ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+    ax.legend(loc="upper left")
     ax.spines[["top", "right"]].set_visible(False)
 
 
@@ -543,7 +651,8 @@ def _logo_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwargs,
     for i, r in enumerate(rows.itertuples()):
         ax = fig.add_subplot(inner[i // per_row, i % per_row])
         posneg = getattr(r, "posneg", "pos") or "pos"
-        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs)
+        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs,
+                         reverse_complement=display_rc(r))
         if df is None:
             ax.text(0.5, 0.5, f"cl {r.cluster_final}\nnot in h5", ha="center",
                     va="center", fontsize=5, color="#b2182b",
@@ -587,7 +696,7 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
                         head, config, per_row=6, label_fontsize=6.2,
                         category_style="rotated", metaplot_window=200,
                         metaplot_bin_size=5, metaplot_min_trim_len=None,
-                        mapping_tsv=None):
+                        mapping_tsv=None, metaplot_cache_dir=None):
     """Like _logo_grid, but each cell places a logo beside its own
     compendium-wide observed-signal metaplot (metaplot_motif.py's
     compendium-seqlets source) -- fusing the CWM and the signal that
@@ -627,7 +736,8 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
 
         ax_logo = fig.add_subplot(cell[0, 0])
         ax_meta = fig.add_subplot(cell[0, 1])
-        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs)
+        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs,
+                         reverse_complement=display_rc(r))
         if df is None:
             ax_logo.text(0.5, 0.5, f"cl {r.cluster_final}\nnot in h5", ha="center",
                         va="center", fontsize=5, color="#b2182b",
@@ -643,13 +753,23 @@ def _logo_metaplot_grid(fig, spec, rows, h5_path, subtitle, label_fn, trim_kwarg
                           linespacing=1.2, loc="left")
 
         compendium_name = f"{posneg}_patterns.{int(r.cluster_final)}"
+        # A "{head}" placeholder lets one --metaplot-mapping-tsv serve both the
+        # count rows and the profile row, each from its own head's mapping
+        row_mapping = Path(str(mapping_tsv).format(head=head)) if mapping_tsv else None
         try:
-            sense, antisense, n_inst = collect_metaplot(
-                "compendium-seqlets", head, config,
-                compendium_motif_name=compendium_name, mapping_tsv=mapping_tsv,
-                min_trim_len=metaplot_min_trim_len, window=metaplot_window,
-                bin_size=metaplot_bin_size,
-            )
+            key = (f"{head}_{compendium_name}_{row_mapping}_w{metaplot_window}"
+                   f"_b{metaplot_bin_size}_t{metaplot_min_trim_len}")
+            sense, antisense, n_inst = cached_metaplot(
+                metaplot_cache_dir, key, lambda: collect_metaplot(
+                    "compendium-seqlets", head, config,
+                    compendium_motif_name=compendium_name, mapping_tsv=row_mapping,
+                    min_trim_len=metaplot_min_trim_len, window=metaplot_window,
+                    bin_size=metaplot_bin_size,
+                ))
+            if display_rc(r):
+                # The reverse-complemented motif's own strand is the old
+                # antisense, and its downstream is the old upstream
+                sense, antisense = antisense[::-1].copy(), sense[::-1].copy()
             draw_metaplot(ax_meta, sense, antisense, metaplot_window, metaplot_bin_size)
             ax_meta.text(0.97, 0.92, f"n={n_inst:,}", transform=ax_meta.transAxes,
                         fontsize=4.5, ha="right", va="top", color="#555555")
@@ -800,7 +920,7 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
                     min_hspace=None, head="count", with_metaplots=False,
                     metaplot_config=None, metaplot_window=200,
                     metaplot_bin_size=5, metaplot_min_trim_len=None,
-                    metaplot_mapping_tsv=None):
+                    metaplot_mapping_tsv=None, metaplot_cache_dir=None):
     trim_kwargs = trim_kwargs or {}
     if with_metaplots and metaplot_config is None:
         import yaml
@@ -879,6 +999,7 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
                 metaplot_bin_size=metaplot_bin_size,
                 metaplot_min_trim_len=metaplot_min_trim_len,
                 mapping_tsv=metaplot_mapping_tsv,
+                metaplot_cache_dir=metaplot_cache_dir,
             )
         else:
             total += _logo_grid(fig, inner[i, 0], df, h5, subtitle, label_fn,
@@ -888,6 +1009,205 @@ def panel_exemplars(fig, spec, ubiquitous, restricted, h5_path,
                                 category_style=category_style,
                                 min_hspace=min_hspace)
     return total
+
+
+# Preprint v1 Figure 2 artboard (./fig/procap-atlas-02.pdf), in points, and the
+# panel a-c furniture on it; per-slot logo/metaplot boxes and label positions
+# are in configs/figure2_preprint_layout.tsv. All read from the preprint PDF.
+PREPRINT_ARTBOARD = (524.07, 556.77)
+PREPRINT_LABEL_PT = 7.0
+PREPRINT_LETTER_PT = 12.0  # the preprint's panel letters (v1 Figure 2 and Figure 1)
+PREPRINT_INK = "#231f20"
+PREPRINT_HEADER_FILL = "#f7eaf5"
+PREPRINT_RULE = "#808080"
+PREPRINT_HEADERS = [  # (letter, letter baseline, box top, text x, text baseline, text)
+    ("a", 11.53, 4.70, 34.26, 14.76, "Core promoter motifs (Profile CWMs)"),
+    ("b", 154.40, 145.83, 34.26, 156.00, "Ubiquitous TF motifs (Count CWMs)"),
+    ("c", 197.22, 188.65, 26.61, 198.71, "Lineage-specific TF motifs (Count CWMs)"),
+]
+PREPRINT_HEADER_BOX = (20.08, 143.19, 16.17)  # x, width, height
+PREPRINT_RULES = [((1.64, 176.11), (521.32, 176.11)), ((1.64, 138.33), (175.90, 138.33)),
+                  ((175.91, 3.12), (175.91, 138.33))]
+PREPRINT_LABEL_CLEARANCE = 1.5  # pt between a label's baseline and the glyph below
+PREPRINT_LABEL_MIN_BASELINE = 5.6  # pt: a 7 pt label's cap height plus a hair, so it stays on the artboard
+
+
+def preprint_caption(r, band: str) -> str:
+    """One-line preprint-style label: 'NAME' or 'NAME (GI + liver)'.
+
+    NAME is the row's `display_name` (configs/figure2_v30_exemplars.tsv: the
+    core promoter element or a well-known factor/complex name such as AP-1)
+    when set, else the v30 cluster name.
+    """
+    shown = getattr(r, "display_name", None)
+    name = str(shown).strip() if isinstance(shown, str) and shown.strip() else str(r.jaspar_name)
+    if band != "restricted":
+        return name
+    parts = [p for p in str(getattr(r, "lineage", "") or "").split(",") if p and p != "nan"]
+    if not parts:
+        return name
+    if len(parts) > 3:
+        return f"{name} ({len(parts)} tissues)"
+    labels = [SHORT_GROUP_LABEL.get(p, GROUP_LABEL.get(p, p.replace("_", " "))) for p in parts]
+    return f"{name} ({' + '.join(labels)})"
+
+
+def panel_preprint_layout(path_stem: Path, layout: pd.DataFrame, bands, trim_kwargs,
+                          metaplot_config, metaplot_window=200, metaplot_bin_size=5,
+                          metaplot_min_trim_len=None, mapping_tsv=None,
+                          metaplot_cache_dir=None, plain_headers=False,
+                          de=None, full_stem: Path | None = None) -> list[str]:
+    """Figure 2a-c with every logo, metaplot, label, header and rule at its
+    preprint v1 position and size, on a canvas the size of the preprint
+    artboard, so the PDF pastes in place over the existing figure.
+
+    bands: [(band, rows, h5_path, head)], each row carrying `preprint_slot`
+    (a slot in `layout`). Logos fill their box (all positions across the
+    width, tallest stack to the top), as in the preprint; metaplots use a
+    symmetric y-axis so the zero line sits mid-box. A label keeps its
+    preprint position unless this logo's glyphs would run into it there, in
+    which case it is raised just clear of them. Text is Helvetica (PDF core
+    font), editable. plain_headers drops the headers' "(Profile CWMs)" /
+    "(Count CWMs)", for logos drawn from merged (both-head) CWMs; the
+    shorter text is centred in its box, as the preprint's headers are.
+
+    de: dict(curves, draws, swap, motif_class, mark_k). With it, panels d-e
+    are then added at their preprint positions and the whole of Figure 2
+    goes to full_stem as well; path_stem keeps a-c alone.
+    """
+    import logomaker
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Rectangle
+
+    sys.path.insert(0, str(REPO_ROOT / "src" / "bpnet" / "hitcall"))
+    from metaplot_motif import collect_metaplot, draw_metaplot
+
+    W, H = PREPRINT_ARTBOARD
+    slots = layout.set_index("slot")
+    rc = {"pdf.use14corefonts": True, "font.family": "sans-serif",
+          "font.sans-serif": ["Helvetica", "DejaVu Sans"], "axes.unicode_minus": False}
+    written, placed, raised = [], [], []
+    with plt.rc_context(rc):
+        fig = plt.figure(figsize=(W / 72, H / 72))
+        renderer = fig.canvas.get_renderer()
+
+        def box(x, top, w, h):
+            return [x / W, (H - top - h) / H, w / W, h / H]
+
+        for x0, y0, x1, y1 in [(a[0], a[1], b[0], b[1]) for a, b in PREPRINT_RULES]:
+            fig.add_artist(Line2D([x0 / W, x1 / W], [1 - y0 / H, 1 - y1 / H], lw=0.5,
+                                  color=PREPRINT_RULE, transform=fig.transFigure))
+        bx, bw, bh = PREPRINT_HEADER_BOX
+        for letter, lb, top, tx, tb, text in PREPRINT_HEADERS:
+            fig.add_artist(Rectangle((bx / W, (H - top - bh) / H), bw / W, bh / H, lw=0,
+                                     facecolor=PREPRINT_HEADER_FILL, transform=fig.transFigure))
+            fig.text(1.74 / W, 1 - lb / H, letter, fontsize=PREPRINT_LETTER_PT, fontweight="bold",
+                     color=PREPRINT_INK, va="baseline", ha="left")
+            if plain_headers:
+                fig.text((bx + bw / 2) / W, 1 - tb / H, re.sub(r"\s*\([^)]*CWMs\)", "", text),
+                         fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK, va="baseline", ha="center")
+            else:
+                fig.text(tx / W, 1 - tb / H, text, fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK,
+                         va="baseline", ha="left")
+
+        for band, rows, h5_path, head in bands:
+            if rows is None or not len(rows):
+                continue
+            for r in rows.itertuples():
+                slot = getattr(r, "preprint_slot", None)
+                if not isinstance(slot, str) or slot not in slots.index:
+                    print(f"WARNING: {r.jaspar_name} has no preprint slot ({slot!r}); skipped",
+                          file=sys.stderr)
+                    continue
+                s = slots.loc[slot]
+                posneg = getattr(r, "posneg", "pos") or "pos"
+                df = trimmed_cwm(Path(h5_path), int(r.cluster_final), posneg, **trim_kwargs,
+                                 reverse_complement=display_rc(r))
+                if df is None:
+                    print(f"WARNING: cluster {r.cluster_final} not in {h5_path}", file=sys.stderr)
+                    continue
+                ax = fig.add_axes(box(s.logo_x, s.logo_top, s.logo_w, s.logo_h))
+                logomaker.Logo(df, ax=ax, shade_below=0.0, fade_below=0.0)
+                pos_h = df.clip(lower=0).sum(axis=1).to_numpy()
+                ymin = min(0.0, float(df.clip(upper=0).sum(axis=1).min()))
+                ymax = float(pos_h.max())
+                ax.set_xlim(-0.5, len(df) - 0.5)
+                ax.set_ylim(ymin, ymax)
+                ax.set_axis_off()
+
+                # Label: preprint baseline, unless the glyphs under its span reach it
+                text = preprint_caption(r, band)
+                t = fig.text(s.label_x / W, 1 - s.label_baseline / H, text,
+                             fontsize=PREPRINT_LABEL_PT, color=PREPRINT_INK, va="baseline", ha="left")
+                width_pt = t.get_window_extent(renderer).width * 72 / fig.dpi
+                bp = s.logo_w / len(df)
+                first = int(np.floor((s.label_x - s.logo_x) / bp))
+                last = int(np.ceil((s.label_x + width_pt - s.logo_x) / bp))
+                under = pos_h[max(0, first):max(0, min(len(df), last))]
+                if len(under):
+                    glyph_top = s.logo_top + (ymax - under.max()) / (ymax - ymin) * s.logo_h
+                    if s.label_baseline > glyph_top - PREPRINT_LABEL_CLEARANCE:
+                        if s.label_baseline < 2 * PREPRINT_LABEL_MIN_BASELINE:
+                            # Top row: the label cannot rise, so it keeps the row's
+                            # baseline and the logo is shortened under it. Raising
+                            # the y-limit to T puts the tallest glyph under the label
+                            # at fraction (T - u) / (T - ymin) below the box top;
+                            # solve for the fraction f that clears the baseline.
+                            f = (s.label_baseline + PREPRINT_LABEL_CLEARANCE - s.logo_top) / s.logo_h
+                            u = float(under.max())
+                            top = (u - f * ymin) / (1 - f)
+                            ax.set_ylim(ymin, top)
+                            raised.append(f"{text} ({slot}): logo shortened to "
+                                          f"{(ymax - ymin) / (top - ymin):.0%} under the label")
+                        else:
+                            new = max(glyph_top - PREPRINT_LABEL_CLEARANCE, PREPRINT_LABEL_MIN_BASELINE)
+                            t.set_y(1 - new / H)
+                            raised.append(f"{text} ({slot}): {s.label_baseline:.2f} -> {new:.2f}")
+
+                axm = fig.add_axes(box(s.metaplot_x, s.metaplot_top, s.metaplot_w, s.metaplot_h))
+                compendium_name = f"{posneg}_patterns.{int(r.cluster_final)}"
+                row_mapping = Path(str(mapping_tsv).format(head=head)) if mapping_tsv else None
+                key = (f"{head}_{compendium_name}_{row_mapping}_w{metaplot_window}"
+                       f"_b{metaplot_bin_size}_t{metaplot_min_trim_len}")
+                try:
+                    sense, antisense, _ = cached_metaplot(
+                        metaplot_cache_dir, key, lambda: collect_metaplot(
+                            "compendium-seqlets", head, metaplot_config,
+                            compendium_motif_name=compendium_name, mapping_tsv=row_mapping,
+                            min_trim_len=metaplot_min_trim_len, window=metaplot_window,
+                            bin_size=metaplot_bin_size))
+                    if display_rc(r):
+                        sense, antisense = antisense[::-1].copy(), sense[::-1].copy()
+                    draw_metaplot(axm, sense, antisense, metaplot_window, metaplot_bin_size)
+                except SystemExit:
+                    print(f"WARNING: no metaplot signal for {r.jaspar_name}", file=sys.stderr)
+                axm.set_axis_off()
+                placed.append(slot)
+
+        empty = [sl for sl in slots.index if sl not in placed]
+        for ext in ("pdf", "png"):
+            path = f"{path_stem}.{ext}"
+            fig.savefig(path, dpi=400)  # no bbox_inches: keep the artboard
+            written.append(path)
+        if de is not None and full_stem is not None:
+            with plt.rc_context(preprint_de_rc()):
+                axd = fig.add_axes(box(*PREPRINT_DE_AXES["d"]))
+                preprint_rarefaction(axd, de["curves"], de.get("mark_k", 5))
+                axe = fig.add_axes(box(*PREPRINT_DE_AXES["e"]))
+                preprint_concentration(axe, de["draws"], de["swap"], de.get("motif_class", "TF-matched"))
+            for letter, (lx, lb) in PREPRINT_DE_LETTERS.items():
+                fig.text(lx / W, 1 - lb / H, letter, fontsize=PREPRINT_LETTER_PT, fontweight="bold",
+                         color=PREPRINT_INK, va="baseline", ha="left")
+            for ext in ("pdf", "png"):
+                path = f"{full_stem}.{ext}"
+                fig.savefig(path, dpi=400)
+                written.append(path)
+        plt.close(fig)
+    print(f"preprint layout: {len(placed)}/{len(slots)} slots filled"
+          + (f"; empty: {empty}" if empty else ""))
+    for line in raised:
+        print(f"  label raised clear of its logo: {line}")
+    return written
 
 
 def logo_axes_size(draw, figsize) -> tuple[float, float]:
@@ -964,7 +1284,8 @@ def save_individual_logos(
     written = []
     for r in rows.itertuples():
         posneg = getattr(r, "posneg", "pos") or "pos"
-        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs)
+        df = trimmed_cwm(h5_path, int(r.cluster_final), posneg, **trim_kwargs,
+                         reverse_complement=display_rc(r))
         if df is None:
             continue
         fig, ax = plt.subplots(figsize=figsize)
@@ -1018,7 +1339,14 @@ def main():
              "unrelated to --min-trim-len below, which controls CWM display "
              "trimming, not which hitcall directory metaplots are read from",
     )
-    parser.add_argument("--metaplot-mapping-tsv", type=Path, default=None)
+    parser.add_argument(
+        "--metaplot-cache-dir", type=Path, default=None, metavar="DIR",
+        help="cache each cluster's metaplot here as .npz, so the split panels "
+             "and reruns with other CWMs reuse it instead of re-reading bigWigs")
+    parser.add_argument(
+        "--metaplot-mapping-tsv", type=Path, default=None,
+        help="pattern-to-cluster mapping for the metaplots; may contain {head}, "
+             "filled in per band (count rows vs the profile row)")
     parser.add_argument("--motif-class", default="TF-matched")
     parser.add_argument(
         "--collapse-curves", type=Path, default=None, metavar="PATH",
@@ -1159,6 +1487,19 @@ def main():
         "--split-logos", action="store_true",
         help="also write one small transparent PDF per motif logo, unlabelled, "
              "so panel a can be rearranged freely",
+    )
+    parser.add_argument(
+        "--preprint-layout", type=Path, default=None, metavar="TSV",
+        help="write Figure 2 with every logo/metaplot/label at its preprint v1 "
+             "position and size (e.g. configs/figure2_preprint_layout.tsv), on the "
+             "preprint artboard: panels a-c to {out-stem}_abc_preprint_layout.{pdf,png} "
+             "and a-e to {out-stem}_preprint_layout.{pdf,png}. Exemplar "
+             "rows need a preprint_slot column (build_figure2_v30_exemplars.py).",
+    )
+    parser.add_argument(
+        "--preprint-plain-headers", action="store_true",
+        help="with --preprint-layout: drop the headers' '(Profile CWMs)'/'(Count CWMs)', "
+             "for merged (both-head) CWMs",
     )
     args = parser.parse_args()
 
@@ -1327,11 +1668,34 @@ def main():
         metaplot_bin_size=args.metaplot_bin_size,
         metaplot_min_trim_len=args.metaplot_min_trim_len,
         metaplot_mapping_tsv=args.metaplot_mapping_tsv,
+        metaplot_cache_dir=args.metaplot_cache_dir,
     )
 
     if args.profile_exemplars and profile_rows is None:
         print(f"WARNING: {args.profile_exemplars} not found; omitting the "
               "profile row", file=sys.stderr)
+
+    if args.preprint_layout:
+        import yaml
+        with open(REPO_ROOT / "configs" / "experiment_config.yaml") as f:
+            metaplot_config = yaml.safe_load(f)
+        layout = pd.read_csv(args.preprint_layout, sep="\t", comment="#")
+        bands = [("profile", profile_rows, args.profile_h5, "profile"),
+                 ("ubiquitous", tables["ubiquitous"], h5_path, args.head),
+                 ("restricted", tables["restricted"], h5_path, args.head)]
+        written = panel_preprint_layout(
+            Path(f"{stem}_abc_preprint_layout"), layout, bands,
+            exemplar_kwargs["trim_kwargs"], metaplot_config,
+            metaplot_window=args.metaplot_window, metaplot_bin_size=args.metaplot_bin_size,
+            metaplot_min_trim_len=args.metaplot_min_trim_len,
+            mapping_tsv=args.metaplot_mapping_tsv, metaplot_cache_dir=args.metaplot_cache_dir,
+            plain_headers=args.preprint_plain_headers,
+            de=dict(curves=tables["curves"], draws=tables["draws"], swap=tables["swap"],
+                    motif_class=args.motif_class, mark_k=args.mark_k),
+            full_stem=Path(f"{stem}_preprint_layout"))
+        for path in written:
+            print(f"Wrote {path}")
+        return
 
     if args.presentation:
         # Only the exemplar panel: the rarefaction and concentration panels are

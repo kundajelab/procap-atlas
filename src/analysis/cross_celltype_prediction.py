@@ -52,6 +52,7 @@ import pandas as pd
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import figure_style as fs  # noqa: E402
 from _biosample_groups import load_group_map  # noqa: E402
 from _peak_classes import classify_peaks_by_cre  # noqa: E402
 
@@ -1054,68 +1055,76 @@ def draw_differential_ceiling(ax, quads: pd.DataFrame) -> float:
     # it survives on top regardless of how much overplotting sits under it.
     present = [t for t in TIERS if len(q[q["tier"] == t])]
     by_density = sorted(present, key=lambda t: -len(q[q["tier"] == t]))
+    # Shared colour roles: red/blue are reserved for PRO-cap strands, so the
+    # dense background tier is context grey and the sparse tier of interest
+    # is cat_a teal; the marker shape keeps them apart in greyscale too.
     MARKERS = {"same tissue": "^", "different tissue": "o"}
+    COLORS = {"same tissue": fs.COLORS["cat_a"],
+              "different tissue": fs.COLORS["context"],
+              "same biosample": fs.COLORS["cat_b"]}
     for rank, tier in enumerate(by_density):
         sub = q[q["tier"] == tier]
         sparse = rank > 0  # only true for tiers after the densest one
-        # n is quadruples *after* the ceiling<=0 drop below, out of that
-        # tier's raw total -- stated as a fraction so the legend is
-        # self-contained rather than requiring the dropped-count footnote to
-        # be read first.
+        # n is quadruples kept after the ceiling<=0 drop; the omission note
+        # below states the pooled drop.
         ax.scatter(sub["ceiling"], sub["model"],
-                   s=16 if sparse else 6,
-                   alpha=0.85 if sparse else 0.22,
-                   lw=0.4 if sparse else 0,
+                   s=12 if sparse else 5,
+                   alpha=0.9 if sparse else 0.6,
+                   lw=0.3 if sparse else 0,
                    edgecolors="white" if sparse else "none",
                    marker=MARKERS.get(tier, "o"),
-                   color=TIER_COLOR.get(tier, "#888888"),
+                   color=COLORS.get(tier, fs.COLORS["flagged"]),
                    zorder=3 + rank,
-                   label=f"{tier} (n={len(sub):,}/{tier_totals[tier]:,} quadruples)")
+                   label=f"{tier} (n={len(sub):,})")
 
     hi = float(max(q["ceiling"].max(), q["model"].max())) * 1.05
     box = dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.85)
+    ink = fs.COLORS["ink"]
     # Diagonal = ceiling (perfect prediction); labelled inline along the line
     # rather than with an arrow annotation, which crowded this panel badly.
-    ax.plot([0, hi], [0, hi], color="#555555", lw=0.9, ls="--", zorder=1)
-    ax.text(hi * 0.62, hi * 0.66, "ceiling", fontsize=6.5, color="#555555",
+    ax.plot([0, hi], [0, hi], color=ink, lw=fs.AXIS_PT, ls="--", zorder=1)
+    ax.text(hi * 0.62, hi * 0.66, "ceiling", fontsize=fs.SMALL_PT, color=ink,
             rotation=45, rotation_mode="anchor", ha="center", va="center",
             bbox=box, zorder=6)
 
-    ax.plot([0, hi], [0, hi * slope], color="black", lw=1.4, zorder=3)
-    ax.text(hi * 0.98, hi * 0.30, f"{slope:.0%} attained", fontsize=7,
-            ha="right", color="black", bbox=box, zorder=6)
+    ax.plot([0, hi], [0, hi * slope], color=fs.COLORS["reference"], lw=fs.LINE_PT,
+            zorder=3)
+    # Above the point cloud at the right, clear of the dense different-tissue
+    # points that sit on and around the fitted line.
+    ax.text(hi * 0.98, hi * max(slope * 1.45, 0.30), f"{slope:.0%} attained",
+            fontsize=fs.SMALL_PT,
+            ha="right", color=fs.COLORS["reference"], bbox=box, zorder=6)
 
     ax.set_xlim(0, hi)
     ax.set_ylim(0, hi)
     ax.set_aspect("equal")
-    ax.set_xlabel("reproducible differential (replicate-derived ceiling)")
-    ax.set_ylabel("model differential")
-    ax.set_title("Differential accuracy against its ceiling", fontsize=9.5,
-                 loc="left", fontweight="bold")
+    ax.set_xlabel("Replicate-derived differential (ceiling)")
+    ax.set_ylabel("Model differential")
+    fs.strip_title(ax, "Differential vs ceiling")
     if dropped:
-        # Bottom right, below the fitted line -- the only region free of both
-        # the point cloud and the legend. States the drop in terms of the
-        # same n's the legend uses (per tier), not just the pooled total, so
-        # the two don't need to be reconciled by hand.
-        ax.text(hi * 0.98, hi * 0.045,
-                f"{dropped} of {len(quads):,} quadruples omitted "
-                "(ceiling \u2264 0)",
-                fontsize=5.6, color="#777777", va="center", ha="right",
+        # Under the legend at the upper left: the region left of the ceiling
+        # diagonal is empty by construction (model rarely beats replicates).
+        ax.text(hi * 0.03, hi * 0.80,
+                f"{dropped} of {len(quads):,} omitted "
+                "(ceiling$\\leq$0)",  # mathtext: core Helvetica has no \u2264 glyph
+                fontsize=fs.SMALL_PT, color=ink, va="center", ha="left",
                 bbox=box, zorder=6)
-    ax.legend(frameon=False, fontsize=6, loc="upper left")
+    ax.legend(loc="upper left")
     ax.spines[["top", "right"]].set_visible(False)
     return slope
 
 
 def plot_differential_ceiling(quads: pd.DataFrame, path: Path) -> float:
-    fig, ax = plt.subplots(figsize=(4.0, 3.1))
-    slope = draw_differential_ceiling(ax, quads)
-    fig.savefig(path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
+    with plt.rc_context(fs.RC):
+        fig, ax = plt.subplots(figsize=fs.size(89, 70))
+        slope = draw_differential_ceiling(ax, quads)
+        fig.savefig(path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
     return slope
 
 
-K_COLOR = {1: "#08519c", 3: "#3182bd", 5: "#9ecae1"}
+# Ordered series, dark -> light teal, from the shared colour roles.
+K_COLOR = dict(zip((1, 3, 5), fs.COLORS["series"]))
 
 
 def draw_topk(ax, topk: pd.DataFrame, ks=(1, 3, 5)) -> list[int]:
@@ -1129,49 +1138,69 @@ def draw_topk(ax, topk: pd.DataFrame, ks=(1, 3, 5)) -> list[int]:
     The tau thresholds are categorical, not linear: 0, 0.5, 0.8, 0.9, 0.95,
     0.99 plotted on a linear axis crushes the four thresholds that matter into
     the right fifth of the panel. Equal spacing gives each threshold equal
-    room, and the tick labels carry the peak count because the rightmost point
-    rests on ~1,000 peaks against ~96,000 at the left and is correspondingly
-    noisier.
+    room. Each tick carries the threshold and, on a second row, the peaks
+    retained, because the rightmost point rests on ~1,000 peaks against
+    ~96,000 at the left and is correspondingly noisier; the two rows are
+    named once, at their left, instead of in a doubled axis label.
     """
+    import matplotlib as mpl
+    from matplotlib.lines import Line2D
+    from matplotlib.transforms import ScaledTranslation
+
     present = [k for k in ks if f"top{k}" in topk.columns]
     x = np.arange(len(topk))
+    handles = []
     for k in present:
-        ax.plot(x, topk[f"top{k}"], "o-", ms=3.5, lw=1.6,
-                color=K_COLOR.get(k, "#333333"), label=f"top-{k}")
+        color = K_COLOR.get(k, fs.COLORS["ink"])
+        (line,) = ax.plot(x, topk[f"top{k}"], "o-", ms=2.5, lw=fs.LINE_PT,
+                          color=color, label=f"top-{k}")
+        handles.append(line)
         chance = float(topk[f"top{k}_chance"].iloc[0])
-        ax.axhline(chance, color=K_COLOR.get(k, "#333333"), lw=0.7, ls=":",
-                   zorder=0)
+        ax.axhline(chance, color=color, lw=fs.AXIS_PT, ls=":", zorder=0)
         ax.annotate(f"{topk[f'top{k}_over_chance'].iloc[-1]:.1f}x",
                     xy=(x[-1], float(topk[f"top{k}"].iloc[-1])),
-                    xytext=(6, -1), textcoords="offset points",
-                    fontsize=6.5, color=K_COLOR.get(k, "#333333"),
-                    va="center", ha="left")
+                    xytext=(4, 0), textcoords="offset points",
+                    fontsize=fs.SMALL_PT, color=color, va="center", ha="left")
     if present:
-        ax.text(x[0] - 0.35, float(topk[f"top{present[-1]}_chance"].iloc[0]),
-                "chance", fontsize=6, color="#777777", va="bottom", ha="left")
+        # One legend entry stands for all chance lines; each takes its k's colour.
+        handles.append(Line2D([], [], color=fs.COLORS["ink"], lw=fs.AXIS_PT, ls=":",
+                              label="chance (per k)"))
 
     ax.set_xticks(x)
     ax.set_xticklabels(
-        [f"{q:g}\n{n:,}" for q, n in zip(topk["tau_quantile"], topk["n_peaks"])],
-        fontsize=6.5,
+        [f"{q:g}\n{n:,}" for q, n in zip(topk["tau_quantile"], topk["n_peaks"])]
     )
     ax.set_xlim(x[0] - 0.45, x[-1] + 0.75)
     ax.set_ylim(0, 1)
-    ax.set_xlabel("tau quantile threshold / peaks retained", fontsize=8)
-    ax.set_ylabel("accuracy naming the most-active tissue", fontsize=8)
+    # Row names for the two-line tick labels, right-aligned just left of the
+    # axes so they read as the headers of a small table under the x axis.
+    # Placed by a fixed point offset below the spine (tick length + pad, then
+    # one tick-label line per row), so they stay aligned under any layout.
+    fontsize = mpl.rcParams["xtick.labelsize"]
+    fontsize = fontsize if isinstance(fontsize, (int, float)) else fs.SMALL_PT
+    top = mpl.rcParams["xtick.major.size"] + mpl.rcParams["xtick.major.pad"]
+    step = 1.2 * fontsize  # matplotlib's default text line spacing
+    for row, name in enumerate(("tau quantile", "peaks retained")):
+        off = ScaledTranslation(0, -(top + step * (row + 0.5)) / 72,
+                                ax.figure.dpi_scale_trans)
+        ax.text(-0.015, 0, name, transform=ax.transAxes + off, ha="right",
+                va="center", fontsize=fontsize, color=fs.COLORS["ink"],
+                clip_on=False)
+    ax.set_xlabel("Peak tissue-specificity threshold")
+    ax.set_ylabel("Accuracy naming the most-active tissue")
     n_groups = int(topk["n_groups"].iloc[0])
-    ax.set_title(f"Naming the dominant tissue of {n_groups}", fontsize=9.5,
-                 loc="left", fontweight="bold")
-    ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+    fs.strip_title(ax, f"Dominant-tissue naming ({n_groups} tissues)")
+    ax.legend(handles=handles, loc="upper left", ncol=2)
     ax.spines[["top", "right"]].set_visible(False)
     return present
 
 
 def plot_topk(topk: pd.DataFrame, path: Path) -> list[int]:
-    fig, ax = plt.subplots(figsize=(4.0, 3.1))
-    present = draw_topk(ax, topk)
-    fig.savefig(path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
+    with plt.rc_context(fs.RC):
+        fig, ax = plt.subplots(figsize=fs.size(89, 66))
+        present = draw_topk(ax, topk)
+        fig.savefig(path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
     return present
 
 

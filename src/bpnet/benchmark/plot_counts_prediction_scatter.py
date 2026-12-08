@@ -11,30 +11,28 @@ Examples:
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 DEFAULT_PREDICTIONS_DIR = REPO_ROOT / "predictions" / "bpnet"
-DEFAULT_OUT_DIR = REPO_ROOT / "plots" / "bpnet"
+DEFAULT_OUT_DIR = REPO_ROOT / "figures" / "preprint_v2" / "fig1"
 FOLD_RE = re.compile(r"^(predict|expt)_fold(\d+)$")
-POINTS_PER_INCH = 72
-MAIN_PLOT_WIDTH_PT = 79.8
-MAIN_PLOT_HEIGHT_PT = 79.3
-COLORBAR_WIDTH_PT = 5.3
-COLORBAR_HEIGHT_PT = 43.8
-MAIN_PLOT_WIDTH_IN = MAIN_PLOT_WIDTH_PT / POINTS_PER_INCH
-MAIN_PLOT_HEIGHT_IN = MAIN_PLOT_HEIGHT_PT / POINTS_PER_INCH
-COLORBAR_WIDTH_IN = COLORBAR_WIDTH_PT / POINTS_PER_INCH
-COLORBAR_HEIGHT_IN = COLORBAR_HEIGHT_PT / POINTS_PER_INCH
-FIG_MARGIN_LEFT_IN = 0.46
-FIG_MARGIN_RIGHT_IN = 0.08
-FIG_MARGIN_BOTTOM_IN = 0.34
-FIG_MARGIN_TOP_IN = 0.18
-COLORBAR_GAP_IN = 0.08
+sys.path.insert(0, str(REPO_ROOT / "src" / "analysis"))
+import figure_style as fs  # noqa: E402
 
+# Physical layout (mm) of the Figure 1b scatter; matches its artboard placement.
+FIG_SIZE_MM = (51.0, 41.4)
+AXES_MM = 29.4  # square main axes
+MARGIN_LEFT_MM = 8.5
+MARGIN_BOTTOM_MM = 7.5
+COLORBAR_GAP_MM = 1.5
+COLORBAR_WIDTH_MM = 1.8
+COLORBAR_HEIGHT_MM = 17.0
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -131,36 +129,20 @@ def load_counts(path: Path) -> tuple[np.ndarray, np.ndarray, list[int]]:
 
 
 def fixed_scatter_figure(plt):
-    fig_width = (
-        FIG_MARGIN_LEFT_IN
-        + MAIN_PLOT_WIDTH_IN
-        + COLORBAR_GAP_IN
-        + COLORBAR_WIDTH_IN
-        + FIG_MARGIN_RIGHT_IN
-    )
-    fig_height = FIG_MARGIN_BOTTOM_IN + MAIN_PLOT_HEIGHT_IN + FIG_MARGIN_TOP_IN
-    fig = plt.figure(figsize=(fig_width, fig_height))
-    ax = fig.add_axes(
-        [
-            FIG_MARGIN_LEFT_IN / fig_width,
-            FIG_MARGIN_BOTTOM_IN / fig_height,
-            MAIN_PLOT_WIDTH_IN / fig_width,
-            MAIN_PLOT_HEIGHT_IN / fig_height,
-        ]
-    )
-
-    colorbar_bottom = FIG_MARGIN_BOTTOM_IN + (
-        MAIN_PLOT_HEIGHT_IN - COLORBAR_HEIGHT_IN
-    ) / 2
-    cax = fig.add_axes(
-        [
-            (FIG_MARGIN_LEFT_IN + MAIN_PLOT_WIDTH_IN + COLORBAR_GAP_IN)
-            / fig_width,
-            colorbar_bottom / fig_height,
-            COLORBAR_WIDTH_IN / fig_width,
-            COLORBAR_HEIGHT_IN / fig_height,
-        ]
-    )
+    width_mm, height_mm = FIG_SIZE_MM
+    fig = plt.figure(figsize=fs.size(width_mm, height_mm))
+    ax = fig.add_axes([
+        MARGIN_LEFT_MM / width_mm,
+        MARGIN_BOTTOM_MM / height_mm,
+        AXES_MM / width_mm,
+        AXES_MM / height_mm,
+    ])
+    cax = fig.add_axes([
+        (MARGIN_LEFT_MM + AXES_MM + COLORBAR_GAP_MM) / width_mm,
+        (MARGIN_BOTTOM_MM + (AXES_MM - COLORBAR_HEIGHT_MM) / 2) / height_mm,
+        COLORBAR_WIDTH_MM / width_mm,
+        COLORBAR_HEIGHT_MM / height_mm,
+    ])
     return fig, ax, cax
 
 
@@ -213,57 +195,57 @@ def plot_counts(
 
     fig, ax, cax = fixed_scatter_figure(plt)
     if scatter:
-        ax.scatter(x, y, s=1, alpha=0.12, color="#243B6B", linewidths=0)
+        ax.scatter(x, y, s=1, alpha=0.12, color=fs.COLORS["ink"], linewidths=0)
         cax.set_visible(False)
     else:
-        hb = ax.hexbin(x, y, gridsize=bins, bins="log", mincnt=1, cmap="viridis")
+        hb = ax.hexbin(x, y, gridsize=bins, bins="log", mincnt=1, cmap="viridis",
+                       linewidths=0)
         cbar = fig.colorbar(hb, cax=cax)
-        cbar.set_label("log10(n points)")
-        cbar.ax.tick_params(labelsize=4.5, length=1.5, width=0.4, pad=1)
-        cbar.ax.yaxis.label.set_size(5)
-        cbar.outline.set_linewidth(0.4)
+        cbar.set_label("Loci per bin", labelpad=1.5)
+        # Plain tick labels (1, 10, 100) keep the PDF text in core Helvetica.
+        cbar.ax.yaxis.set_major_locator(LogLocator(base=10))
+        cbar.ax.yaxis.set_major_formatter(StrMethodFormatter("{x:.0f}"))
+        cbar.ax.yaxis.set_minor_formatter(NullFormatter())
+        cbar.outline.set_linewidth(fs.AXIS_PT)
 
     lim_min = float(min(x.min(), y.min()))
     lim_max = float(max(x.max(), y.max()))
     pad = 0.03 * (lim_max - lim_min) if lim_max > lim_min else 0.1
     lims = [lim_min - pad, lim_max + pad]
-    ax.plot(lims, lims, color="0.35", linestyle="dashed", linewidth=1, zorder=0)
+    ax.plot(lims, lims, color="0.35", linestyle="dashed", linewidth=fs.AXIS_PT * 1.5, zorder=3)
     ax.set_xlim(lims)
     ax.set_ylim(lims)
     ticks = shared_axis_ticks(lims)
     ax.set_xticks(ticks)
     ax.set_yticks(ticks)
-    ax.set_xlabel("log1p observed counts")
-    ax.set_ylabel("log1p predicted counts")
-    ax.set_title(f"{experiment} BPNet count predictions", fontsize=6, pad=2)
+    ax.set_xlabel("Observed log(1 + counts)")
+    ax.set_ylabel("Predicted log(1 + counts)")
+    fs.strip_title(ax, f"{experiment} count predictions")
     ax.text(
         0.04,
         0.96,
-        f"r = {r:.3f}\nn = {len(x):,}\nfolds = {','.join(map(str, folds))}",
+        f"r = {r:.3f}\nn = {len(x):,} loci\nfolds {min(folds)}–{max(folds)}"
+        if folds == list(range(min(folds), max(folds) + 1))
+        else f"r = {r:.3f}\nn = {len(x):,} loci\nfolds {','.join(map(str, folds))}",
         transform=ax.transAxes,
         va="top",
         ha="left",
-        fontsize=4.8,
-        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 1},
+        fontsize=fs.SMALL_PT,
+        linespacing=1.15,
     )
-    ax.grid(color="0.92", linewidth=0.4)
-    ax.tick_params(axis="both", labelsize=5, length=2, width=0.5, pad=1)
-    ax.xaxis.label.set_size(5.5)
-    ax.yaxis.label.set_size(5.5)
-    for spine in ax.spines.values():
-        spine.set_linewidth(0.5)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     suffix = "scatter" if scatter else "hexbin"
     for fmt in formats:
         out_path = out_dir / f"{experiment}_counts_prediction_{suffix}.{fmt}"
-        fig.savefig(out_path, dpi=200, bbox_inches="tight")
+        fig.savefig(out_path)
         print(f"Wrote {out_path}")
     plt.close(fig)
 
 
 def main():
     args = parse_args()
+    fs.apply()
     formats = args.format or ["png", "pdf"]
     pred_path = args.predictions_dir / f"{args.experiment}.npz"
     if not pred_path.exists():

@@ -116,6 +116,42 @@ Additional K562 peak-set benchmarking and retraining scripts are retained under
 `src/bpnet/fit/`, `src/bpnet/benchmark/`, and `src/bpnet/modisco/` for targeted
 cross-peak experiments.
 
+### Manuscript Figure 1 panels (b-d)
+
+These scripts write to `figures/preprint_v2/fig1/` at their artboard sizes,
+styled by `src/analysis/figure_style.py`:
+
+```bash
+python src/bpnet/benchmark/plot_jitter.py                       # 1b strip, 69.9 x 22.4 mm
+python src/bpnet/benchmark/plot_jitter.py --metric profile_jsd --sqrt-values \
+    --bounds-tsv performance_metrics/bpnet_bounds/procap-atlas_profile_jsd_bounds.tsv   # 1c strip, 83.8 x 22.4 mm
+python src/bpnet/benchmark/benchmark_bpnet.py -e ENCSR342WAR --save-output   # GPU job; overwrites the metrics JSON
+python src/bpnet/benchmark/plot_counts_prediction_scatter.py -e ENCSR342WAR  # 1b scatter, 51.0 x 41.4 mm
+python src/bpnet/benchmark/plot_profile_jsd_cdf.py -e ENCSR342WAR \
+    --bounds-npz performance_metrics/bpnet_bounds/per_locus/ENCSR342WAR.npz  # 1c CDF, 48.9 x 41.4 mm
+python src/bpnet/benchmark/plot_qc_vs_depth.py                  # 1d pair + legend strip
+```
+
+`plot_qc_vs_depth.py` is ported from `notebooks/performance_to_read_depth.ipynb`.
+- Inputs: `performance_metrics/bpnet/procap-atlas_performance_metrics.tsv` and
+  `configs/model_warning_flags.tsv`.
+- Panels: two 45.3 mm squares, "Counts prediction QC" (log-counts Pearson r) and
+  "Profile prediction QC" (Jensen-Shannon distance), against total reads on a
+  log axis.
+- Markers:
+  - Regular libraries are circles coloured by read-depth bin
+    (`figure_style.DEPTH_BINS`: <10M, 10-20M, >20M).
+  - Flagged libraries are grey: triangle = perturbation, square = uncapped,
+    cross = `red_manual` faulty TSS positioning.
+- The dashed 10M/20M threshold lines take the colour of the bin they start.
+- A separate legend strip explains the colours and shapes.
+
+Two cautions:
+- `--save-output` rewrites `performance_metrics/bpnet/{exp}.json`. Restore the
+  original if the aggregate TSV should stay in sync.
+- The prediction NPZ is about 500 MB, so run the scatter/CDF plots in a Slurm
+  job.
+
 ## Predicted Tracks
 
 Generate final visualization tracks by predicting every filtered peak with every
@@ -1083,7 +1119,17 @@ python src/bpnet/hitcall/launch.py --dry-run
 python src/bpnet/hitcall/launch.py --head profile --head count
 python src/bpnet/hitcall/launch.py --min-reads 20000000
 python src/bpnet/hitcall/launch.py --min-trim-len 6  # apply compute_trim_floor.py's floor
+python src/bpnet/hitcall/launch.py --min-trim-len 6 -e ENCSR220XSM --call-hits-args '--global-lambda 0.8'
 ```
+
+`launch.py` treats an experiment/head as already called if its hits
+directory has `hits.tsv` or `hits_unique.tsv` (plain or `.gz`), and takes
+`-e/--experiment` (repeatable) to launch a subset. The Fi-NeMo 0.41 outputs
+(call-hits, post-hoc pipeline, reports, `hits_linked`) were moved to
+`hitcalls/bpnet_finemo0.41/` on 2026-11-25 before rerunning with the pinned
+next-version; `MOVED_FROM_hitcalls_bpnet.tsv` there lists every move. The
+`peaks.narrowPeak`/`regions.npz` caches stayed in place. All 0.41 runs used
+lambda 0.7 except ENCSR220XSM profile (0.8).
 
 Outputs:
 
@@ -1144,7 +1190,22 @@ default; `--global-lambda 0.7`; `--cwm-trim-threshold 0.3`; `--batch-size 2000`)
 all follow [Kelly Cochran's ProCapNet
 run_finemo.py](https://github.com/kellycochran/procapnet_allscripts/blob/main/GENCODE/src/attributions_genomewide/run_finemo.py),
 since the default motif source is now the same per-experiment scale her run
-used. If you override `--modisco-h5` to point at the atlas-wide
+used. `finemo` is pinned to commit `457a71f` of Fi-NeMo's unreleased
+`next-version` branch, not PyPI 0.41. 0.41 computes the duality gap at the
+pre-step momentum point rather than the coefficients it saves, so a region
+can be marked converged at a point it never returns. It also restarts a
+region only once its gap overflows to inf/NaN, and normalizes CWMs before
+trimming (which skews `hit_similarity` and per-motif lambda). The pinned
+commit fixes these, tightens the default `--convergence-tol` from 5e-4 to
+5e-5, and adds per-region restart/step-reduction/post-filter counts to
+`peaks_qc.tsv`. Hits called with 0.41 (`parameters.json` shows
+`convergence_tol` 0.0005) predate these fixes. `call_hits_bpnet.py` passes
+Fi-NeMo's `--no-tf32` unless `--allow-tf32` is given, so results don't
+depend on the GPU type. `--lambda-grid 0.9 0.8 0.7` solves several lambdas in
+one warm-started run, each written to a `lambda_{value}/` subdirectory, and
+`--output-tag TAG` writes call-hits output to `..._TAG/` beside existing hits
+(`filter_repeat_density.py`, `filter_low_confidence_hits.py`, `report_bpnet.py`, `launch_post_hoc_pipeline.py`, `link_hits_to_compendium.py` and `launch_link.py` take the same `--output-tag`). If you override
+`--modisco-h5` to point at the atlas-wide
 MotifCompendium compendium instead, lower `--batch-size` a lot (e.g. `16`) —
 that much larger motif set makes GPU memory per batch far higher, and
 2000/500/64 all reliably OOM'd on a 44GB GPU against it.
@@ -1401,7 +1462,30 @@ always available — and drops hits for any motif at or below
 `--cwm-similarity-threshold` (default 0.8, not HDMA's 0.9 -- see above:
 K562 ENCSR220XSM's TATA box and other core-promoter motifs plateau around
 0.85-0.9 even after `hit_seqlet_confidence`, so 0.9 would drop them
-wholesale despite the substantial improvement):
+wholesale despite the substantial improvement). It passes
+`--modisco-region-width` (default 1000, `modisco/launch.py`'s `-w`) to
+`finemo report -W`. Reports made before this fix used Fi-NeMo's default of
+400, so their `seqlets.tsv` places every seqlet 300 bp too far right and
+`num_hits_restricted` counts only the central 400 bp; `cwm_similarity` is
+unaffected.
+
+Motifs mapped to a `--cwm-similarity-exempt-cluster` in the ENCODE
+MotifCompendium v30 (repeatable, `--no-cwm-similarity-exempt` to disable)
+are never dropped by the cutoff. The default is the core-promoter clusters:
+TATA `ProCap_TBP_0`, TA-Inr `ProCap_PRDM14_0` and CA-Inr `ProCap_NACC2_0`,
+`ProCap_SRY_0`, `ProCap_NACC2_2`. Their hit-derived CWMs are diluted by
+background calls of these short, low-information motifs, so their
+`cwm_similarity` sits near the cutoff. In the Fi-NeMo 0.41 run, the cutoff
+removed every TATA call in experiments such as ENCSR008TSD, ENCSR062QYF,
+ENCSR074XOP and ENCSR636RVF (13% of TATA motifs failed), and 24% of TA-Inr
+motifs (66 of 279, 3.9M hits; 28 of 190 experiments lost TA-Inr entirely),
+including sites positioned at the expected offset from initiation.
+Core-promoter elements are judged by position instead
+(`diagnose_motif_initiation.py`, `diagnose_hit_score_strata.py`) and ranked
+by `tier_core_promoter_hits.py` (see Core-promoter tiers below); except
+`ProCap_NACC2_2`, they also skip `filter_low_confidence_hits.py`. The exemption reads
+`motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
+(`--exempt-mapping-tsv` to override) and stops with an error if it's missing:
 
 ```bash
 python src/bpnet/hitcall/report_bpnet.py -e ENCSR882DWM
@@ -1450,11 +1534,12 @@ a slightly different template width than was actually used to call hits.
 `extract_regions_bpnet.py` (rebuilds `regions.npz` only if missing/corrupt,
 without recalling hits) -> `filter_repeat_density.py` -> `report_bpnet.py`
 (baseline, needed for `--seqlet-low-similarity-only`'s scoping) ->
-`filter_low_confidence_hits.py` -> `report_bpnet.py` (final) is the whole
-locked-in post-hoc pipeline, and all five stages are fully self-contained
+`filter_low_confidence_hits.py` -> `report_bpnet.py` (final) ->
+`tier_core_promoter_hits.py` (profile head only) is the whole locked-in
+post-hoc pipeline, and all six stages are fully self-contained
 per experiment (each only ever reads/writes that one experiment's own
 files) and individually fast. `launch_post_hoc_pipeline.py` consolidates
-them into one SLURM job per experiment that runs all five in sequence, so
+them into one SLURM job per experiment that runs them in sequence, so
 there's no need to submit each stage separately and wait for it to finish
 across the whole atlas before starting the next one:
 
@@ -1462,27 +1547,83 @@ across the whole atlas before starting the next one:
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --dry-run
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6
 python src/bpnet/hitcall/launch_post_hoc_pipeline.py --low-confidence-args '--score-column hit_seqlet_confidence --seqlet-low-similarity-only --seqlet-similarity-threshold 0.85'
-python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6 --force  # reprocess with CA_INR_COMPENDIUM_ARGS added below
+python src/bpnet/hitcall/launch_post_hoc_pipeline.py --min-trim-len 6 --force  # reprocess with the core-promoter settings below
 ```
 
-For profile head only, `filter_low_confidence_hits.py` also always gets
-`--seqlet-compendium-clusters` for CA-Inr's 8 hand-identified MotifCompendium
-clusters (`CA_INR_COMPENDIUM_ARGS`, both `pos_patterns.N`/`neg_patterns.N`
-since `cluster_final` doesn't stratify by posneg) -- independent of
-`--low-confidence-args`, so overriding that flag for an unrelated reason
-(e.g. a different `--seqlet-similarity-threshold`) can't silently drop CA-Inr
-coverage. This exists because `cwm_similarity` is structurally blind to
-CA-Inr's overcalling (~4bp trimmed core scores >0.9 regardless of real
-background contamination), so `--seqlet-low-similarity-only`'s QC-failure
-scoping never brings it into scope at any threshold, and neither
-`lookup_compendium_cluster.py`'s automatic JASPAR-based identity check nor
-`diagnose_background_energy_ratio.py`'s identity-agnostic elbow detection
-reliably substitutes for it (see `filter_low_confidence_hits.py`'s module
-docstring). Count head is untouched: these cluster ids come from
-`motifcompendium_profile_pattern_to_cluster.tsv` specifically and would be
-meaningless -- or wrongly matched to an unrelated motif -- against count
-head's separate clustering. Already-complete experiments need `--force` to
-be reprocessed with this added.
+For profile head only, the core-promoter motifs are handled separately from
+`--low-confidence-args`, so overriding that flag can't change them
+(`CORE_PROMOTER_ARGS`, resolved through
+`motifcompendium/encode_v30_procap/motifcompendium_profile_pattern_to_cluster.tsv`):
+
+- TATA `ProCap_TBP_0`, TA-Inr `ProCap_PRDM14_0` (TAA, v30 index 20) and CA-Inr
+  `ProCap_NACC2_0` (CTG/CAG, index 4) and `ProCap_SRY_0` (TCAGT, index 18) get
+  `--exclude-compendium-clusters`: the corroboration floor never touches them.
+  Their hits are ranked and tiered by `tier_core_promoter_hits.py` (step 6).
+  Judged against PRO-cap, a score ranking beats the corroboration filter for
+  these motifs, and on top of the ranking the filter removed positioned TA-Inr
+  hits (14-21% of the real ones) without raising precision.
+- `ProCap_NACC2_2` (TG/CA, index 210) still gets the floor
+  (`--seqlet-compendium-clusters`) and is not tiered. All 9 of its local motifs
+  are negative-attribution patterns with 113-823 seqlets, and its hits are
+  positioned at chance.
+
+Runs before 2026-11-30 applied the Initiator corroboration filter to NFY, NRF1
+and TBP instead, through a stale list of integer cluster ids. Count head is
+untouched: the clusters come from the profile-head mapping. Already-complete
+experiments need `--force` to be reprocessed with these settings.
+
+#### Core-promoter tiers
+
+`tier_core_promoter_hits.py` adds columns to `hits_filtered.tsv` for the
+tiered core-promoter motifs and drops nothing. Other motifs get nulls:
+
+| column | meaning |
+|---|---|
+| `core_element` | TATA, TA-Inr or CA-Inr |
+| `core_score`, `core_prob` | the element's logistic model: log-odds and probability that initiation sits at the seqlet-defined position |
+| `core_rank` | within-motif rank fraction of `core_score` (smaller is better) |
+| `core_tier` | `high`, `mid`, `broad` or `none` |
+
+The models are fixed in `configs/core_promoter_tiers.json`. They are fitted by
+`fit_core_promoter_tiers.py` on `diagnose_core_promoter_precision.py`'s
+per-hit table (11 experiments' `hits_dedensified.tsv`). Features are log
+`hit_coefficient_global`, log `hit_coefficient`, `hit_similarity`, log
+`hit_importance` and distance from the region centre. Tiers:
+
+| element | high | mid | broad |
+|---|---|---|---|
+| TATA | probability >= 0.5 | | probability >= 0.3 |
+| TA-Inr | top 2% of motif | | top 5% |
+| CA-Inr | top 2% | top 5% | top 30% |
+
+TATA uses probability floors because its hit count per motif varies about
+200-fold between experiments (1.2k-260k). A rank fraction there keeps mostly
+noise in heavily overcalled experiments and drops most real sites in the
+others. Held out by experiment (`calibrate_core_promoter_probability.py`),
+probability >= 0.3 gives 44-65% precision in every experiment, against 9-86%
+for the top 10%. The TA-Inr probability is overconfident in some held-out
+experiments, and rank cutoffs vary less across experiments for both Inr
+elements, so those stay rank-based. Precision here is the chance-corrected
+share of hits whose local PRO-cap reads peak in the seqlet-defined window
+(`diagnose_hit_score_strata.py`). The seqlet ceiling is ~40-50% for TATA,
+68-96% for TA-Inr and 85-92% for CA-Inr.
+
+Atlas-wide check (`dump_core_promoter_qc.py` on all 219 experiments with v30
+core-promoter motifs; 208 not used in the fit; median precision across
+motifs, 10th-90th percentile): TATA high 66% (51-80), broad 53% (38-65); CA-Inr
+high 86% (68-92), mid 73% (54-81), broad 34% (20-42), all as in training.
+TA-Inr is weaker held out: high 39% (12-59) against 52% in training, and the
+original broad tier (top 20%) was ~9%, so broad is now the top 5% (25%,
+keeping ~70% of real sites). Probability floors did not help TA-Inr (p >= 0.3
+matches the top 2%; p >= 0.2 against the top 5% is +4 points precision, -11
+points real sites kept), and precision falls with an experiment's TA-Inr hit
+count under either kind (Spearman -0.4 to -0.5). The weakest fifth of TA-Inr
+motifs (by seqlet precision) reach only 9-17% at any cutoff.
+
+```bash
+python src/bpnet/hitcall/fit_core_promoter_tiers.py                       # refit configs/core_promoter_tiers.json
+python src/bpnet/hitcall/tier_core_promoter_hits.py -e ENCSR074XOP --min-trim-len 6 -v
+```
 
 Jobs are submitted with `--requeue` (the default `--partition` includes
 `owners`, which is preemptible -- `normal`/`akundaje`/`gpu` are not), which
@@ -1552,6 +1693,82 @@ for this experiment/head with the default per-experiment motif source, not
 `--modisco-h5` pointed at the compendium. No GPU needed, so `launch_link.py`
 runs as its own cheap CPU-only SLURM job.
 
+To label hits with the cleaned ENCODE MotifCompendium v30 instead (built by
+cmyun from these same `modisco/bpnet/*.modisco.h5` files), pass its mapping
+and a separate output name so `hits_linked.tsv` isn't overwritten:
+
+```bash
+python src/bpnet/hitcall/link_hits_to_compendium.py -e ENCSR220XSM --min-trim-len 6 \
+    --compendium-dir motifcompendium/encode_v30_procap --out-name hits_linked_encode_v30.tsv
+
+python src/bpnet/hitcall/launch_link.py --min-trim-len 6 --head profile --head count \
+    --compendium-dir motifcompendium/encode_v30_procap --out-name hits_linked_encode_v30.tsv
+```
+
+`launch_link.py` skips experiments whose `--out-name` file already exists,
+and also takes `-e/--experiment` (repeatable) and `--output-tag`.
+
+`motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`
+is built by `src/bpnet/motifcompendium/build_encode_mapping.py` from that
+compendium's `combined/metadata/motifcompendium_modelcluster_motif_index.tsv`,
+keeping only constituents of the 230 clusters in its filtered compendium (see
+`SOURCE.txt` there). The script first checks that every experiment x head's
+pattern set matches `modisco/bpnet/*.modisco.h5`, since the mapping relies on
+the compendium's `pattern_N` being ours:
+
+```bash
+python src/bpnet/motifcompendium/build_encode_mapping.py
+```
+ Any `compendium_*` columns in a mapping TSV
+(`compendium_MCID`, `compendium_label`, `compendium_label_confidence`,
+`compendium_label_core`, `compendium_label_flank`) are carried into the
+linked hits. Hits from patterns its cleaning removed stay unmapped: about 7%
+of count-head and 14% of profile-head final hits atlas-wide. Some of its
+labels name core-promoter elements after the nearest TF match (e.g.
+`ProCap_NACC2_0` and `ProCap_PRDM14_0` are Inr variants, `ProCap_CPEB1_*`
+contain TATA). `--output-tag` links a tagged `call_hits_bpnet.py` run.
+
+`src/bpnet/hitcall/diagnose_motif_initiation.py` checks whether a motif's
+hits sit where initiation actually happens, without using peak summits
+(summits move between peak calls and a CRE can initiate at several positions
+on one strand). It reads the strand-specific PRO-cap bigWigs at base
+resolution around each TF-MoDISco seqlet, raw hit and final hit of the given
+motifs, normalizes each instance by its own local reads, takes the expected
+initiation window from the seqlet profile's peak (e.g. +27 bp for TATA, 0 for
+an Initiator) and compares each set's share of reads there with nearby
+control windows. Outputs go to `figures/bpnet/hitcall_diagnostics/motif_initiation/`
+(metaplots PNG, summary TSV, profiles TSV):
+
+```bash
+python src/bpnet/hitcall/diagnose_motif_initiation.py \
+    --spec ENCSR074XOP:pos_patterns.pattern_12:TATA --spec ENCSR074XOP:pos_patterns.pattern_4:CA-Inr
+```
+
+Seqlets are placed straight from each experiment's MoDISco h5 (one per
+genomic site), not from a report's `seqlets.tsv`, so reports made before the
+`-W 1000` fix don't shift them. It also writes
+`motif_initiation_fold_over_flank.png` (each set relative to its own flank,
+log scale, 5-bp bins, rows oriented by the seqlet initiation peak) and a
+`peak_over_flank` summary column; `--out-dir` and `--output-tag` select
+another output directory and a tagged run.
+
+Related diagnostics, all writing under `figures/bpnet/hitcall_diagnostics/`:
+
+- `diagnose_hit_score_strata.py`: for calibrating a per-motif score cutoff.
+  Bins a motif's hits into within-motif deciles of each hit score and reports
+  the share with initiation at the seqlet-defined window (chance-corrected),
+  per decile and cumulatively ("keep this decile and above"), for all
+  chromosomes and for even- and odd-fold chromosome halves
+  (`hit_score_strata/`).
+- `diagnose_summit_positioning.py`: hits relative to PINTS summits against a
+  shuffled null (TATA 15-40 bp upstream, Initiator +/-3 bp), per pipeline
+  stage, for the specs in `configs/summit_positioning_specs.tsv`
+  (`summit_positioning/`). Summits undercount real sites; use it to compare
+  sets scored against the same summits.
+- `tata_qc_atlas.py`: atlas-wide table of strong TATA motifs (unmerged profile
+  clusters 21/48/63/141/183): v30 cluster, trimmed width, hits per stage,
+  cwm_similarity and QC outcome, per motif and per experiment (`tata_qc/`).
+
 ### Consolidated QC
 
 `report_bpnet.py`'s final pass writes one `motif_report.tsv` per experiment
@@ -1610,6 +1827,23 @@ interpretations against the peak window and prints which one it inferred.
 violin plot (the core-promoter spacing-syntax view: TATA at -25 to -30, Inr at
 0); pass an explicit `--motifs` subset for anything paper-facing, since
 plotting every motif is unreadable.
+
+Core-promoter precision and tiers, all judged by PRO-cap positioning against
+the motif's seqlet-defined initiation window (reads only evaluate):
+
+```bash
+python src/bpnet/hitcall/diagnose_hit_score_strata.py --spec ENCSR074XOP:pos_patterns.pattern_12:TATA --stages dedensified final
+python src/bpnet/hitcall/calibrate_core_promoter_cutoff.py           # per-cluster decile cutoffs, held out
+python src/bpnet/hitcall/diagnose_core_promoter_precision.py -e ENCSR074XOP -e ENCSR008TSD   # per-hit table, fine cutoffs, logistic model, TATA-Inr pairing
+python src/bpnet/hitcall/calibrate_core_promoter_probability.py      # leave-one-experiment-out calibration of the tier model
+python src/bpnet/hitcall/dump_core_promoter_qc.py                    # QC metrics + metaplots, every core motif and cutoff
+```
+
+`dump_core_promoter_qc.py` writes
+`figures/bpnet/hitcall_diagnostics/core_promoter_qc/`: `qc_metrics.tsv` (per
+experiment, motif and set: seqlets, all hits, top 1-50% by model and by
+`hit_coefficient_global`, and model probability >= 0.2-0.7), `mean_profiles.tsv.gz`
+and one metaplot per motif in `metaplots/`.
 
 Is a suspicious hit set real? These two answer it with evidence that is not
 downstream of Fi-NeMo's own thresholding:

@@ -94,11 +94,28 @@ def main():
             "directory rather than the plain {model_dir_name}_{head}/ one."
         ),
     )
+    parser.add_argument(
+        "--out-name",
+        type=str,
+        default="hits_linked.tsv",
+        help=(
+            "output filename inside the hits directory (default: hits_linked.tsv). "
+            "Use a different name to link against a second compendium without "
+            "overwriting the first, e.g. hits_linked_encode_v30.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help="must match call_hits_bpnet.py's --output-tag, if any",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
     _, hits_dir, _, _ = resolve_experiment_paths(
-        args.experiment, args.head, args.min_trim_len, args.model_dir
+        args.experiment, args.head, args.min_trim_len, args.model_dir,
+        args.output_tag,
     )
 
     # Prefer the most-processed hits available: cwm_similarity-filtered
@@ -131,9 +148,12 @@ def main():
 
     hits = pd.read_csv(hits_path, sep="\t")
     mapping = pd.read_csv(compressed_io.resolve(mapping_path), sep="\t")
-    mapping = mapping[mapping["experiment"] == args.experiment][
-        ["local_motif_name", "compendium_motif_name"]
+    # Any extra compendium_* columns (e.g. compendium_label) are carried over too
+    keep = ["local_motif_name", "compendium_motif_name"] + [
+        c for c in mapping.columns
+        if c.startswith("compendium_") and c != "compendium_motif_name"
     ]
+    mapping = mapping[mapping["experiment"] == args.experiment][keep]
 
     linked = hits.merge(
         mapping,
@@ -155,7 +175,7 @@ def main():
             file=sys.stderr,
         )
 
-    out_path = hits_dir / "hits_linked.tsv"
+    out_path = hits_dir / args.out_name
     out_path = compressed_io.write_tsv(linked, out_path)
 
     n_compendium_motifs = linked["compendium_motif_name"].nunique()

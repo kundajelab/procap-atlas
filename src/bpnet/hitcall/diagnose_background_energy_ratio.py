@@ -16,7 +16,7 @@ each motif m,
 
     hits_fc, modisco_fc = the same two CWM arrays report_bpnet.py's
         report/CWMs/*/hits_fc.png and modisco_fc.png plot (built via
-        finemo.evaluation.get_cwms and finemo.data_io.load_modisco_motifs,
+        finemo.evaluation.get_motifs and finemo.data_io.load_modisco_motifs,
         called directly here rather than through `finemo report`'s CLI,
         which discards --cwm-trim-coords/--min-trim-len for any hits file
         other than hits_unique.tsv and always re-derives a flat,
@@ -61,7 +61,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 from finemo.data_io import load_mapping_tuple, load_modisco_motifs, load_regions_npz
-from finemo.evaluation import get_cwms
+from finemo.evaluation import get_motifs
 
 import compressed_io
 from call_hits_bpnet import (
@@ -190,7 +190,7 @@ def compute_background_excess_by_motif(
         positions_df = build_positions_df(group, peak_row_index, peak_region_starts)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            hits_fc = get_cwms(regions, positions_df, motif_width)
+            hits_fc = get_motifs(regions, positions_df, motif_width)
         modisco_fc = cwms_modisco[motif_id]
         mask = trim_masks[motif_id].astype(bool)
 

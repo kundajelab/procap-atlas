@@ -31,7 +31,7 @@ from _metric_comparison_plots import plot_metric_comparison
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 CHERIMOYA_METRICS_DIR = REPO_ROOT / "performance_metrics" / "cherimoya"
-DEFAULT_OUT_DIR = REPO_ROOT / "plots" / "cherimoya_versions"
+DEFAULT_OUT_DIR = REPO_ROOT / "figures" / "cherimoya_versions"
 
 # Oldest to newest; see src/cherimoya/README.md's Historical Notes. The
 # current run lives at the top level of CHERIMOYA_METRICS_DIR, not a

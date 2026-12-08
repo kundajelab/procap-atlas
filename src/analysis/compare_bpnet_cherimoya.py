@@ -34,7 +34,7 @@ DEFAULT_BPNET_TSV = (
 DEFAULT_CHERIMOYA_TSV = (
     REPO_ROOT / "performance_metrics" / "cherimoya" / "procap-atlas_performance_metrics.tsv"
 )
-DEFAULT_OUT_DIR = REPO_ROOT / "plots" / "bpnet_vs_cherimoya"
+DEFAULT_OUT_DIR = REPO_ROOT / "figures" / "bpnet_vs_cherimoya"
 
 # lower_is_better controls delta sign convention (Cherimoya - BPNet) and which
 # side of zero/the diagonal counts as a Cherimoya improvement.

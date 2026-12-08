@@ -97,7 +97,8 @@ def trim_suffix(cwm_trim_threshold, cwm_trim_thresholds, cwm_trim_coords):
     return ("_" + "_".join(parts)) if parts else ""
 
 
-def resolve_experiment_paths(experiment, head, min_trim_len=None, model_dir=None):
+def resolve_experiment_paths(experiment, head, min_trim_len=None, model_dir=None,
+                             output_tag=None):
     """Resolve (exp_dir, hits_dir, trim_coords, suffix) from --min-trim-len
     alone -- the block every hitcall/ script otherwise duplicated by hand.
 
@@ -111,6 +112,7 @@ def resolve_experiment_paths(experiment, head, min_trim_len=None, model_dir=None
     --cwm-trim-thresholds/--cwm-trim-coords flag surface directly (this
     module, report_bpnet.py) call trim_suffix() themselves instead, since
     --min-trim-len is just one convenience layered on top of that surface.
+    output_tag appends _{output_tag}, matching call_hits_bpnet.py --output-tag.
     """
     model_dir_name = Path(model_dir).name if model_dir else experiment
     modisco_dir = REPO_ROOT / "modisco" / "bpnet"
@@ -120,6 +122,8 @@ def resolve_experiment_paths(experiment, head, min_trim_len=None, model_dir=None
         else None
     )
     suffix = trim_suffix(DEFAULT_CWM_TRIM_THRESHOLD, None, trim_coords)
+    if output_tag:
+        suffix += f"_{output_tag}"
     exp_dir = REPO_ROOT / "hitcalls" / "bpnet" / f"{model_dir_name}_{head}"
     hits_dir = exp_dir / suffix.lstrip("_") if suffix else exp_dir
     return exp_dir, hits_dir, trim_coords, suffix
@@ -390,6 +394,46 @@ def main():
         action="store_true",
         help="JIT-compile the Fi-NeMo optimizer (may not work on older GPUs)",
     )
+    parser.add_argument(
+        "--lambda-grid",
+        type=float,
+        nargs="+",
+        default=None,
+        help=(
+            "solve several global lambdas in one warm-started run (Fi-NeMo "
+            "--lambda-grid), replacing --global-lambda; each lambda's output "
+            "goes to its own lambda_{value}/ subdirectory of the hits dir"
+        ),
+    )
+    parser.add_argument(
+        "--convergence-tol",
+        type=float,
+        default=None,
+        help=(
+            "Fi-NeMo -c/--convergence-tol, the per-bp duality gap at which a "
+            "region stops (default: Fi-NeMo's own, 5e-5 at the pinned commit; "
+            "PyPI 0.41 used 5e-4)"
+        ),
+    )
+    parser.add_argument(
+        "--allow-tf32",
+        action="store_true",
+        help=(
+            "let GPU convolutions use TF32. Off by default (Fi-NeMo --no-tf32): "
+            "TF32 makes results differ across GPU types and lets the "
+            "convergence check stop above the tolerance"
+        ),
+    )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "append _{tag} to the call-hits output directory name, e.g. to "
+            "write a test run next to existing hits instead of over them. "
+            "Downstream scripts take the same --output-tag to find it."
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -461,6 +505,8 @@ def main():
     suffix = trim_suffix(
         args.cwm_trim_threshold, args.cwm_trim_thresholds, args.cwm_trim_coords
     )
+    if args.output_tag:
+        suffix += f"_{args.output_tag}"
     call_hits_dir = out_dir / suffix.lstrip("_") if suffix else out_dir
     call_hits_dir.mkdir(parents=True, exist_ok=True)
 
@@ -475,11 +521,17 @@ def main():
         str(call_hits_dir),
         "-t",
         str(args.cwm_trim_threshold),
-        "-l",
-        str(args.global_lambda),
         "-b",
         str(args.batch_size),
     ]
+    if args.lambda_grid:
+        call_hits_cmd += ["--lambda-grid", *(str(v) for v in args.lambda_grid)]
+    else:
+        call_hits_cmd += ["-l", str(args.global_lambda)]
+    if args.convergence_tol is not None:
+        call_hits_cmd += ["-c", str(args.convergence_tol)]
+    if not args.allow_tf32:
+        call_hits_cmd.append("--no-tf32")
     with ExitStack() as stack:
         if args.cwm_trim_thresholds:
             trim_thresholds = stack.enter_context(

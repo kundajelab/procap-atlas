@@ -1,0 +1,26 @@
+# Specs for src/bpnet/hitcall/diagnose_summit_positioning.py; hits_dir relative to the repo root.
+# 0.41 outputs live in hitcalls/bpnet_finemo0.41/ (moved 2026-11-25); new-version outputs in hitcalls/bpnet/.
+analysis	label	experiment	hits_dir	motif	window
+tata_summit_finemo0.41	TATA (fails QC)	ENCSR008TSD	hitcalls/bpnet_finemo0.41/ENCSR008TSD_profile/trimcoords-ENCSR008TSD_profile_trim_coords_min6bp	pos_patterns.pattern_8	tata
+tata_summit_finemo0.41	TATA (fails QC)	ENCSR074XOP	hitcalls/bpnet_finemo0.41/ENCSR074XOP_profile/trimcoords-ENCSR074XOP_profile_trim_coords_min6bp	pos_patterns.pattern_12	tata
+tata_summit_finemo0.41	TATA (fails QC)	ENCSR636RVF	hitcalls/bpnet_finemo0.41/ENCSR636RVF_profile/trimcoords-ENCSR636RVF_profile_trim_coords_min6bp	pos_patterns.pattern_10	tata
+tata_summit_finemo0.41	TATA (borderline)	ENCSR756CCD	hitcalls/bpnet_finemo0.41/ENCSR756CCD_profile/trimcoords-ENCSR756CCD_profile_trim_coords_min6bp	pos_patterns.pattern_6	tata
+tata_summit_finemo0.41	TATA	ENCSR220XSM	hitcalls/bpnet_finemo0.41/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp	pos_patterns.pattern_12	tata
+tata_summit_finemo0.41	TATA (clean)	ENCSR015HKC	hitcalls/bpnet_finemo0.41/ENCSR015HKC_profile/trimcoords-ENCSR015HKC_profile_trim_coords_min6bp	pos_patterns.pattern_7	tata
+tata_summit_finemo0.41	TATA (clean)	ENCSR065NDB	hitcalls/bpnet_finemo0.41/ENCSR065NDB_profile/trimcoords-ENCSR065NDB_profile_trim_coords_min6bp	pos_patterns.pattern_7	tata
+tata_summit_finemo0.41	TATA (clean)	ENCSR118KGX	hitcalls/bpnet_finemo0.41/ENCSR118KGX_profile/trimcoords-ENCSR118KGX_profile_trim_coords_min6bp	pos_patterns.pattern_8	tata
+tata_summit_new	TATA (exempt)	ENCSR074XOP	hitcalls/bpnet/ENCSR074XOP_profile/trimcoords-ENCSR074XOP_profile_trim_coords_min6bp	pos_patterns.pattern_12	tata
+tata_summit_new	TATA (exempt)	ENCSR008TSD	hitcalls/bpnet/ENCSR008TSD_profile/trimcoords-ENCSR008TSD_profile_trim_coords_min6bp	pos_patterns.pattern_8	tata
+inr_summit_new	CA-Inr NACC2_0	ENCSR074XOP	hitcalls/bpnet/ENCSR074XOP_profile/trimcoords-ENCSR074XOP_profile_trim_coords_min6bp	pos_patterns.pattern_4	inr
+inr_summit_new	CA-Inr NACC2_0	ENCSR074XOP	hitcalls/bpnet/ENCSR074XOP_profile/trimcoords-ENCSR074XOP_profile_trim_coords_min6bp	pos_patterns.pattern_10	inr
+inr_summit_new	TA-Inr PRDM14_0	ENCSR074XOP	hitcalls/bpnet/ENCSR074XOP_profile/trimcoords-ENCSR074XOP_profile_trim_coords_min6bp	pos_patterns.pattern_30	inr
+inr_summit_new	CA-Inr NACC2_0	ENCSR008TSD	hitcalls/bpnet/ENCSR008TSD_profile/trimcoords-ENCSR008TSD_profile_trim_coords_min6bp	pos_patterns.pattern_2	inr
+inr_summit_new	TA-Inr PRDM14_0	ENCSR008TSD	hitcalls/bpnet/ENCSR008TSD_profile/trimcoords-ENCSR008TSD_profile_trim_coords_min6bp	pos_patterns.pattern_18	inr
+inr_summit_new	TA-Inr PRDM14_0	ENCSR008TSD	hitcalls/bpnet/ENCSR008TSD_profile/trimcoords-ENCSR008TSD_profile_trim_coords_min6bp	pos_patterns.pattern_23	inr
+tata_lambda	0.41 lambda 0.7	ENCSR220XSM	hitcalls/bpnet_finemo0.41/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp_lambda0.7_backup	pos_patterns.pattern_12	tata
+tata_lambda	0.41 lambda 0.8	ENCSR220XSM	hitcalls/bpnet_finemo0.41/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp	pos_patterns.pattern_12	tata
+tata_lambda	0.41 lambda 0.9 (conf file unreliable)	ENCSR220XSM	hitcalls/bpnet_finemo0.41/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp_lambda0.9_backup	pos_patterns.pattern_12	tata
+tata_lambda	new lambda 0.7	ENCSR220XSM	hitcalls/bpnet/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp_finemo457a71f/lambda_0.7	pos_patterns.pattern_12	tata
+tata_lambda	new lambda 0.8	ENCSR220XSM	hitcalls/bpnet/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp_finemo457a71f/lambda_0.8	pos_patterns.pattern_12	tata
+tata_lambda	new lambda 0.9	ENCSR220XSM	hitcalls/bpnet/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp_finemo457a71f/lambda_0.9	pos_patterns.pattern_12	tata
+tata_lambda	new lambda 0.8, -c 5e-4	ENCSR220XSM	hitcalls/bpnet/ENCSR220XSM_profile/trimcoords-ENCSR220XSM_profile_trim_coords_min6bp_finemo457a71f_c5e-4	pos_patterns.pattern_12	tata

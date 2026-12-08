@@ -71,6 +71,7 @@ import pandas as pd
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import figure_style as fs  # noqa: E402
 from _biosample_groups import load_group_map, write_group_tsv  # noqa: E402
 from plot_motif_rarefaction import (  # noqa: E402
     MC_DIR,
@@ -341,34 +342,42 @@ def summarize(annotated: pd.DataFrame, split_cols: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def plot_concentration(
-    annotated: pd.DataFrame, head: str, level: str, out_stem: Path, subtitle: str
-) -> None:
-    """n_groups against prevalence, with the random expectation overlaid.
+def draw_concentration(ax, annotated: pd.DataFrame, level: str) -> dict[str, int]:
+    """n_groups against prevalence on `ax`, with the random expectation overlaid.
 
     Points below the curve are more tissue-concentrated than chance. Plotted
     against prevalence rather than binned because the expectation itself is a
     function of prevalence -- binning would hide the comparison being made.
+
+    Draws only from the per-cluster TSV columns (motif_class, prevalence,
+    n_groups, expected_n_groups), so a composite figure can re-plot from the
+    saved table without recomputing. Returns {class: n} as shown in the legend.
     """
-    fig, ax = plt.subplots(figsize=(5.2, 3.8))
+    # TF-matched vs unmatched is a two-level category with no other meaning,
+    # so it takes the shared cat_a/cat_b pair; extra classes fall back to grey.
+    class_colors = [fs.COLORS["cat_a"], fs.COLORS["cat_b"], fs.COLORS["flagged"]]
     classes = sorted(annotated["motif_class"].unique())
-    palette = dict(zip(classes, ["#404040", "#b2182b", "#1b7837", "#2166ac"]))
+    palette = dict(zip(classes, class_colors))
     rng = np.random.default_rng(0)
+    shown = {}
     for cls in classes:
         sub = annotated[annotated["motif_class"] == cls]
+        shown[cls] = len(sub)
         # jitter only for legibility; both axes are small integers
         ax.scatter(
             sub["prevalence"] * np.exp(rng.normal(0, 0.02, len(sub))),
             sub["n_groups"] + rng.normal(0, 0.08, len(sub)),
-            s=10, alpha=0.55, lw=0, color=palette.get(cls, "#777777"),
-            label=f"{cls} (n={len(sub)})",
+            s=9, alpha=0.75, lw=0.3, edgecolors="white",
+            color=palette.get(cls, fs.COLORS["flagged"]),
+            label=f"{cls.split(' (')[0]} (n={len(sub)})", zorder=3,
         )
     curve = annotated[["prevalence", "expected_n_groups"]].drop_duplicates().sort_values(
         "prevalence"
     )
     ax.plot(
         curve["prevalence"], curve["expected_n_groups"],
-        color="black", lw=1.4, ls="--", label="random expectation",
+        color=fs.COLORS["ink"], lw=fs.LINE_PT, ls="--", label="random expectation",
+        zorder=2,
     )
     ax.set_xscale("log")
     # Matplotlib's default log minor-tick labels collide badly over the ~2-200
@@ -377,19 +386,33 @@ def plot_concentration(
     ax.set_xticks(ticks)
     ax.set_xticklabels([str(t) for t in ticks])
     ax.set_xticks([], minor=True)
+    ax.yaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel("Experiments the cluster was discovered in")
     ax.set_ylabel(f"Distinct {level} groups")
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(frameon=False, fontsize=6, loc="upper left")
-    fig.suptitle(
-        f"Discovery concentration — {head} head, {level} level\n{subtitle}", fontsize=9
-    )
-    fig.tight_layout()
-    for ext in ("png", "pdf"):
-        path = out_stem.with_suffix(f".{ext}")
-        fig.savefig(path, dpi=300, bbox_inches="tight")
-        print(f"Saved {path}", file=sys.stderr)
-    plt.close(fig)
+    ax.legend(loc="upper left")
+    return shown
+
+
+def plot_concentration(
+    annotated: pd.DataFrame, head: str, level: str, out_stem: Path, subtitle: str
+) -> None:
+    """Standalone version of draw_concentration, in the shared figure style.
+
+    The heading is a short noun phrase; the head, experiment/cluster counts and
+    prevalence floor (`subtitle`) are caption material and are printed instead.
+    """
+    print(f"concentration plot ({head} head, {level} level): {subtitle}", file=sys.stderr)
+    with plt.rc_context(fs.RC):
+        fig, ax = plt.subplots(figsize=fs.size(89, 66))
+        draw_concentration(ax, annotated, level)
+        fs.strip_title(ax, f"{level.capitalize()} level")
+        fig.tight_layout()
+        for ext in ("png", "pdf"):
+            path = out_stem.with_suffix(f".{ext}")
+            fig.savefig(path, dpi=300, bbox_inches="tight")
+            print(f"Saved {path}", file=sys.stderr)
+        plt.close(fig)
 
 
 def main():

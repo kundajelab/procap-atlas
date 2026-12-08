@@ -52,7 +52,7 @@ python src/analysis/compare_bpnet_cherimoya.py --min-reads 10000000
 Outputs:
 
 ```text
-plots/bpnet_vs_cherimoya/bpnet_vs_cherimoya_{metric}.pdf
+figures/bpnet_vs_cherimoya/bpnet_vs_cherimoya_{metric}.pdf
 ```
 
 Reads the consolidated TSVs at `performance_metrics/{bpnet,cherimoya}/procap-atlas_performance_metrics.tsv`
@@ -79,7 +79,7 @@ python src/analysis/compare_cherimoya_versions.py --min-reads 10000000
 Outputs:
 
 ```text
-plots/cherimoya_versions/{version_a}_vs_{version_b}_{metric}.pdf
+figures/cherimoya_versions/{version_a}_vs_{version_b}_{metric}.pdf
 ```
 
 Unlike the BPNet comparison, all four Cherimoya benchmark metrics
@@ -113,6 +113,57 @@ sample rather than a neural one or a `metastatic_carcinoma` one — see
 [Metastases are grouped by tissue of origin](#metastases-are-grouped-by-tissue-of-origin).
 
 ### Manuscript Panels
+
+**ENCODE MotifCompendium v30 rebuild.** Preprint v1 used this repo's own
+compendium: Fig. 2a–c were curated from the unmerged build and Fig. 2d–e /
+Supp. Fig. S3a–b came from `merged0.92`. To rebuild them on cmyun's v30
+compendium, `src/bpnet/motifcompendium/export_encode_figure_format.py` writes
+`motifcompendium/encode_v30_procap/figure_format/` in the layout these scripts
+read: integer `cluster_final` ids from the v30 MCID, per-head metadata,
+mappings and motif-class tables (core-promoter clusters marked unmatched),
+head-specific cluster-average CWMs (`*_cluster_averages.h5`) and v30's mixed-head
+CWMs (`*_cluster_averages_mixed.h5`). `configs/figure2_v30_exemplars.tsv` lists
+the curated 2a–c clusters and `src/analysis/build_figure2_v30_exemplars.py`
+turns it into exemplar tables. Pass `--compendium-dir`, `--annotation-tsv`
+and, for metaplots, `--metaplot-mapping-tsv
+"motifcompendium/encode_v30_procap/figure_format/motifcompendium_{head}_pattern_to_cluster.tsv"`
+(`{head}` is filled in per band). Outputs: `figures/motif_atlas/encode_v30/`.
+
+The export then gets one cluster merge from
+`src/bpnet/motifcompendium/merge_figure_format_clusters.py`. v30 split the
+ETS:CRE composite (`CCGGAAGTGACGT`: a class I ETS site directly followed by a
+CRE half-site) into `ProCap_SPI_0` and its reverse complement
+`ProCap_SPI::ATF-CREB_0`. Their CWMs agree at cosine 0.99, they share no
+count-head experiments, and together they cover 132 experiments, the same
+single cluster as v1's "ELK1:SREBF2". v30's "SPI" label is a mis-annotation:
+the motif lacks SPI1/PU.1's A-rich 5' flank. The script folds the second
+cluster into `ProCap_SPI_0`, rebuilds the per-head CWM with each pattern
+strand-aligned, and keeps the untouched export in `figure_format_unmerged/`.
+Only pairs listed in its `MERGES` are merged. The roughly 30 other
+near-duplicate pairs are mostly small KLF/SP GC-box variants, which are
+deliberately left apart.
+
+cmyun's v30 directory has since been removed. v31 holds byte-identical CWMs
+for all 230 of our clusters, and v32 renames or changes about a third of
+them. The manuscript uses v30/v31 until later ENCODE releases.
+`hits_linked_encode_v30.tsv` uses the unmerged mapping, so its hits still
+carry both SPI names.
+
+`src/bpnet/motifcompendium/export_v30_hf_bundle.py` stages this compendium
+in the layout of the HF `procap-atlas-motifs` `motifcompendium/` folder. It
+writes `motifcompendium/encode_v30_procap/hf_bundle/`, adding to the export
+MEME files (signed CWMs, as in the earlier build), trimmed fwd/rev SVG logos,
+logo paths and an HTML summary. It uploads nothing.
+
+The Figure 2 / S3 / supplementary notes Fig 1 rebuild (merge, rarefaction,
+concentration and plots; about 10 min, CPU) is
+`sbatch src/analysis/rebuild_manuscript_figures.sbatch`.
+An exemplar table's optional `display_rc` column (set in the config) draws
+that cluster's logo reverse-complemented and mirrors its metaplot, for
+clusters whose canonical orientation puts initiation on the other strand
+(v30's `NACC2_0` and `PRDM14_0`). `plot_figure2.py --metaplot-cache-dir DIR`
+stores each cluster's metaplot as `.npz`, so the split panels and a rerun
+with other CWMs reuse it instead of re-reading every bigWig.
 
 The manuscript is targeted at a Brief Communication (Nature
 Methods/Genetics: <1600 words, ~2 display items), so Figure 2 has to carry the
@@ -997,6 +1048,70 @@ getting that backwards silently collapses per-position magnitude to four
 numbers and trims to nonsense instead of raising, which is why
 `tests/test_motif_atlas_panels.py` checks that a synthetic 10bp core inside a
 50bp window trims back to 10bp.
+
+#### Preprint layout (panels a-e)
+
+`--preprint-layout configs/figure2_preprint_layout.tsv` writes Figure 2 with
+every logo, metaplot, label, header box and rule at its preprint v1
+position and size, on a canvas the size of the preprint's Figure 2 artboard
+(`./fig/procap-atlas-02.pdf`, 524.07 x 556.77 pt). The PDF pastes in place
+over the existing figure:
+
+```bash
+python src/analysis/build_figure2_v30_exemplars.py --fig-dir $FIG   # carries preprint_slot through
+python src/analysis/plot_figure2.py --head count --in-dir $FIG --compendium-dir $MC \
+    --modisco-h5 $MC/motifcompendium_count_cluster_averages_mixed.h5 \
+    --profile-h5 $MC/motifcompendium_profile_cluster_averages_mixed.h5 \
+    --profile-exemplars $FIG/motif_exemplars_profile_core.tsv --profile-names $FIG/profile_names.tsv \
+    --n-profile 3 --n-restricted 14 --with-metaplots --metaplot-min-trim-len 6 \
+    --metaplot-mapping-tsv "$MC/motifcompendium_{head}_pattern_to_cluster.tsv" \
+    --metaplot-cache-dir $FIG/metaplot_cache \
+    --preprint-layout configs/figure2_preprint_layout.tsv --preprint-plain-headers \
+    --out-stem $FIG/figure2_count_mixed
+# -> figure2_count_mixed_abc_preprint_layout.{pdf,png}   (panels a-c)
+#    figure2_count_mixed_preprint_layout.{pdf,png}       (panels a-e)
+```
+
+- Panels d-e (lexicon growth, single-tissue-group null) come from the same
+  `motif_rarefaction_*`/`motif_concentration_*` tables as the standalone b/c
+  panels. They use the manuscript style (0.5 pt axes), but keep the
+  preprint's type sizes: its 10/9 pt matplotlib text placed at 92.1%, so
+  `preprint_de_rc()` sets ticks and axis labels to `DE_TICK_PT` (9.21 pt)
+  and legends and annotations to `DE_ANN_PT` (8.29 pt). Panel letters are
+  12 pt (`PREPRINT_LETTER_PT`), as in the preprint's Figures 1 and 2.
+  Axes are 197.80 x 145.65 pt at x 43.74 (d) and 317.21 (e),
+  top 380.90. As in the preprint, d has no title and e shows only the
+  observed count and permutation p; the fold-change and concentration block
+  of the standalone panel is left out.
+
+- The geometry was read from the preprint PDF's clip rectangles and text
+  matrices, not eyeballed. Logo boxes are 80.66 x 22.06 pt, metaplot boxes
+  64.53 x 22.06 pt (96.41 pt right of the logo), rows 35.29 pt apart, labels
+  7 pt and panel letters 12 pt bold. The per-slot hand nudges (about 1 pt)
+  are kept.
+- Which cluster goes in which slot is the `preprint_slot` column of
+  `configs/figure2_v30_exemplars.tsv`. Its `display_name` column is the
+  logo caption: the core promoter element (CA-Inr, TATA, TA-Inr) or a
+  well-known factor/complex name (AP-1, NF-Y, NF-$\kappa$B, ...) in place
+  of the v30 cluster name. Mathtext is allowed. A blank falls back to the
+  cluster name.
+- The paper uses the merged CWMs (`*_cluster_averages_mixed.h5`, v30's own
+  CWM pooled over both heads), as in the command above. The head-specific
+  h5s are per-head rebuilds. With the merged ones the preprint headers'
+  "(Profile CWMs)"/"(Count CWMs)" no longer describe the logos, so add
+  `--preprint-plain-headers` to drop them (the metaplots stay head-specific).
+- The preprint's one-off widths (TA-Inr metaplot 68.22 pt, TATA/TA-Inr logos
+  80.26 pt) are normalised to the standard 64.53 / 80.66 pt.
+- Logos fill their box: every position across the width, the tallest stack
+  to the top. Metaplots use a symmetric y-axis, so the zero line sits
+  mid-box. There are no `n=` annotations.
+- Each label keeps its preprint position unless this logo's glyphs come
+  within 1.5 pt of its baseline, in which case it is raised just clear. A
+  top-row label cannot rise, so it keeps the row's baseline and the logo
+  under it is shortened instead (NRF1, about 90%). Both cases are logged.
+- Text is Helvetica (PDF core font, not embedded), so it stays editable. The
+  PNG preview falls back to DejaVu Sans, which is wider, so judge text fit
+  from the PDF.
 
 #### Presentation output
 
@@ -2170,6 +2285,54 @@ actually called) rather than summed density, which shrinks in direct
 proportion to how few tissues a motif is restricted to and so would exclude
 exactly those motifs.
 
+## Manuscript Figure Style
+
+`figure_style.py` is the shared style for every manuscript panel:
+- Nature format: 89/183 mm wide, Helvetica 7 pt labels and 6 pt ticks/legends,
+  8 pt bold lowercase panel letters, 0.5 pt axes, about 1 pt data lines.
+- Text is live core Helvetica in the PDFs. Helvetica is not installed for
+  matplotlib on Sherlock, so the PNG previews fall back to DejaVu, which is a
+  little wider; judge text fit from the PDF.
+- `COLORS` assigns colours by role, and each role keeps its colour across
+  figures. Red/blue are reserved for PRO-cap sense/antisense strand. DNA logos
+  keep the standard A/C/G/T colours.
+
+```python
+sys.path.insert(0, str(REPO_ROOT / "src" / "analysis"))
+import figure_style as fs
+fs.apply()                                   # or plt.rc_context(fs.RC)
+fig = plt.figure(figsize=fs.size(183, 120))  # mm
+fs.panel_letter(ax, "a")
+```
+
+Rebuilt panels go to `figures/preprint_v2/<figure>/`.
+
+### Supp. Fig. S3
+
+`plot_cross_celltype_figure.py --layout s3` assembles S3 (2x2, 183 mm) from
+saved tables only:
+
+```bash
+uv run --extra sherlock --frozen python src/analysis/plot_cross_celltype_figure.py --layout s3
+```
+
+- Panels a-b: discovery concentration at tissue and biosample level, from
+  `figures/motif_atlas/encode_v30/motif_concentration_count_{tissue,biosample}.tsv`
+  (`--concentration-dir`). These are the v30 compendium used in Figure 2.
+- Panel c: top-k dominant-tissue accuracy against the tau quantile.
+- Panel d: model differential against the replicate-derived ceiling.
+- c and d come from `figures/cross_celltype_all198/cross_celltype_{topk,differential_ceiling}.tsv`
+  (`--in-dir`).
+- Output: `figures/preprint_v2/figS3/figS3.{pdf,png}`.
+- Type sizes (`S3_TICK_PT`, `S3_ANN_PT`, `S3_LETTER_PT`) are set so the printed
+  sizes match the preprint S3's a-b panels at 6.5 in: ticks and axis labels
+  6.7 pt, legends and annotations 6.0 pt, letters 11.0 pt. The preprint's c-d
+  were drawn at a larger scale; here all four panels share one.
+- Rerun `motif_group_concentration.py` or `cross_celltype_prediction.py` (in
+  Slurm) only when their inputs change.
+- Panel c's tables predate the 21-group tissue scheme that a-b use, so it
+  counts 20 tissues.
+
 ## Cross-Cell-Type Prediction
 
 Does a model predict its own cell type's initiation better than another's? The
@@ -3238,6 +3401,62 @@ figures/gata_investigation/fig_gata_investigation.png
 
 The attribution and MoDISco SLURM launchers for the five model variants live in
 [`src/bpnet/`](../bpnet/README.md#gata-investigation-supplementary-note-1).
+
+### Supplementary Notes figures (preprint v2)
+
+Outputs: `figures/preprint_v2/supp_notes/notes_fig{1..5}_*.{pdf,png}`. Data:
+`figures/preprint_v2/supp_notes/data/`.
+
+- **Fig 1:** `plot_gata_investigation.py`. Its type sizes (`SEQLETS_PT`,
+  `CAPTION_PT`, `PERCENT_PT`, `YLABEL_PT`, `LETTER_PT`) match the preprint's
+  printed sizes at 6.5 in.
+  - Extract `modisco/bpnet/*_count.modisco.tar` outside the repo and pass the
+    directories to `--modisco-dirs`.
+  - CWMs are drawn as vector logos from `modisco/bpnet/<stem>.modisco.h5`
+    (`--h5-dir`), falling back to the report PNGs.
+- **Fig 2:** `plot_seed_deeplift_logos.py --compute` (GPU, about 4 min).
+  - Writes `data/seed_deeplift_logos_ENCSR220XSM_GATA1.npz`: profile DeepLIFT,
+    7 folds x seeds 0, 2, 6 x 20 shuffles, window chrX:48,786,361-48,786,760.
+  - Without `--compute` it replots from the npz.
+  - Defaults reproduce the published panel: the input is centred on
+    chrX:48,786,561 (the logo-window midpoint, not the GATA1 TSS at
+    48,786,589); the dashed line marks the TSS.
+  - Profile-head DeepLIFT is ill-conditioned here. With default CUDA settings
+    (cuDNN TF32) reruns differ by up to about 0.7 at single positions;
+    deterministic FP32 convolutions are reproducible but give very different
+    profile attributions.
+- **Figs 3 and 5 (preprint v2):** redrawn from the v1 values, with no rerun.
+  - `extract_published_notes_figs.py preprint/v1/supplementary-notes.pdf`
+    reads the plotted values from the v1 vector paths: logo letter heights
+    (Fig 3) and histogram bar counts (Fig 5, 50 bins over [-1, 1], 50,000
+    pairs per histogram). It writes
+    `configs/supp_notes_published/{fig3_argmax_pwm_heights,fig5_cosine_hist}.tsv`.
+    It needs pdfminer.six, so run it with
+    `uv run --no-project --with pdfminer.six python ...`.
+  - In the v1 frequency-reference panels a few edge bins were drawn in the
+    inter-seed colour. They are complementary to the inter-fold bins, so they
+    are merged into the inter-fold histogram.
+  - `plot_reference_stability.py --published --pwm-half-width 30 --format pdf png svg --prefix notes_`
+    writes `notes_fig3_argmax_pwm` and `notes_fig5_attribution_cosine`. The n in
+    Fig 3 is the published 1,860,140.
+- **Figs 3 and 5 from new data:** `src/bpnet/attribute/reference_stability.py -e ENCSR220XSM --attributions --attribution-subset 2000 --inter-fold`.
+  - Unsplit, this takes about 15 h on one L40S. Split it into one GPU job per
+    fold with `--folds K`, which writes `<exp>.part-foldsK.npz` (raw Phase 1
+    sums, that fold's Phase 2 arrays and, with `--inter-fold`, the subset's
+    observed-base attributions). About 2.2 h per fold.
+  - Merge with `reference_stability.py -e <exp> --merge <parts...> --output-dir DIR`,
+    which writes `DIR/<exp>.npz` in the unsplit layout, computes the
+    inter-fold cosines and checks that every fold appears once with matching
+    seeds, shuffles, peaks and subset.
+  - Then plot with
+    `plot_reference_stability.py <npz> --only argmax_pwm attribution_cosine --pwm-half-width 20 --prefix notes_`.
+  - Profile-head outputs are not bit-reproducible run to run under default
+    CUDA settings (see Fig 2); count-head cosines agree to about 2e-6.
+- **Fig 4:**
+  - `src/bpnet/attribute/reference_peak_strength.py --loci <5 loci> --seeds 0,1,2,3,4 --n-shuffles 100`
+    (GPU, about 4 min).
+  - Then `plot_reference_peak_strength_grid.py <reference_peak_strength_all.npz>`,
+    which draws one 5x3 grid with a single legend.
 
 ## Warning Flags
 

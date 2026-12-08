@@ -19,6 +19,18 @@ still dropping motifs that remain clearly broken. See
 filter_low_confidence_hits.py's module docstring and src/bpnet/README.md
 for the full investigation.
 
+Motifs that the ENCODE MotifCompendium v30 maps to a
+--cwm-similarity-exempt-cluster are never dropped by the cutoff. The default
+is the core-promoter clusters: TATA (ProCap_TBP_0), TA-Inr (ProCap_PRDM14_0)
+and CA-Inr (ProCap_NACC2_0, ProCap_SRY_0, ProCap_NACC2_2). Their hit-derived
+CWMs are diluted by background calls of these short, low-information motifs,
+so their cwm_similarity sits near the cutoff (TATA ~0.78-0.83; TA-Inr median
+0.875, with 24% of TA-Inr motifs failing in the 0.41 run) and the cutoff
+otherwise removes all of a motif's calls, positioned sites included.
+Core-promoter elements are judged by position instead (see
+diagnose_motif_initiation.py and diagnose_hit_score_strata.py), and exempt
+motifs still go through filter_low_confidence_hits.py.
+
 `cwm_similarity` is computed from `regions.npz` + `hits.tsv` + the motif h5's
 own CWMs, independent of TF-MoDISco seqlets, so `--no-recall` is always used
 here for consistency between both motif sources this can run against: the
@@ -89,6 +101,18 @@ import compressed_io
 from call_hits_bpnet import DEFAULT_CWM_TRIM_THRESHOLD, resolve_hits_path, trim_suffix
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+# ENCODE MotifCompendium v30 clusters exempt from the cwm_similarity cutoff
+# (src/bpnet/motifcompendium/build_encode_mapping.py builds the mapping)
+DEFAULT_EXEMPT_CLUSTERS = (
+    "ProCap_TBP_0",     # TATA
+    "ProCap_PRDM14_0",  # TA-Inr
+    "ProCap_NACC2_0",   # CA-Inr (CTG/CAG)
+    "ProCap_SRY_0",     # CA-Inr (TCAGT)
+    "ProCap_NACC2_2",   # CA-Inr (TG/CA)
+)
+EXEMPT_MAPPING_TEMPLATE = str(
+    REPO_ROOT / "motifcompendium" / "encode_v30_procap" / "motifcompendium_{head}_pattern_to_cluster.tsv"
+)
 
 
 def run(cmd, verbose):
@@ -127,6 +151,18 @@ def plot_hit_comparison(hits, motif_names, out_dir):
     plot_hit_stat_distributions(hits_lazy, motif_names, str(out_dir))
     plot_hit_peak_distributions(occ_df, motif_names, str(out_dir))
     plot_peak_motif_indicator_heatmap(coocc, motif_names, str(out_dir))
+
+
+def exempt_local_motifs(mapping_path, experiment, clusters):
+    """Local motif names (e.g. pos_patterns.pattern_12) of `experiment` that the
+    pattern-to-cluster mapping assigns to any of `clusters`."""
+    mapping = pl.read_csv(compressed_io.resolve(mapping_path), separator="\t")
+    return set(
+        mapping.filter(
+            (pl.col("experiment") == experiment)
+            & pl.col("compendium_motif_name").is_in(list(clusters))
+        )["local_motif_name"].to_list()
+    )
 
 
 def main():
@@ -196,6 +232,46 @@ def main():
         ),
     )
     parser.add_argument(
+        "--cwm-similarity-exempt-cluster",
+        type=str,
+        action="append",
+        default=None,
+        metavar="NAME",
+        help=(
+            "compendium cluster whose local motifs are never dropped by "
+            "--cwm-similarity-threshold; repeatable (default: "
+            f"{', '.join(DEFAULT_EXEMPT_CLUSTERS)}: the core-promoter clusters, "
+            "TATA, TA-Inr and CA-Inr). Their hit-derived CWMs are diluted by "
+            "background calls, so their cwm_similarity sits near the cutoff and "
+            "the cutoff removes their positioned sites wholesale"
+        ),
+    )
+    parser.add_argument(
+        "--exempt-mapping-tsv",
+        type=str,
+        default=None,
+        help=(
+            "pattern-to-cluster mapping for --cwm-similarity-exempt-cluster "
+            f"(default: {EXEMPT_MAPPING_TEMPLATE.format(head='{head}')})"
+        ),
+    )
+    parser.add_argument(
+        "--no-cwm-similarity-exempt",
+        action="store_true",
+        help="apply --cwm-similarity-threshold to every motif, with no exemptions",
+    )
+    parser.add_argument(
+        "--modisco-region-width",
+        type=int,
+        default=1000,
+        help=(
+            "window TF-MoDISco took seqlets from; must match modisco/launch.py's "
+            "-w/--window (default: 1000, its default). finemo report places "
+            "seqlets and counts num_hits_restricted using this width, and its "
+            "own default of 400 shifts every seqlet by (1000 - 400) / 2 = 300 bp"
+        ),
+    )
+    parser.add_argument(
         "--cwm-similarity-threshold",
         type=float,
         default=0.8,
@@ -211,6 +287,16 @@ def main():
             "dropping them wholesale; motifs below 0.8 are still dropped)"
         ),
     )
+    parser.add_argument(
+        "--output-tag",
+        type=str,
+        default=None,
+        help=(
+            "must match call_hits_bpnet.py's --output-tag, if any -- resolves "
+            "that run's tagged hits directory (a tag may include a "
+            "lambda_{value} subdirectory, e.g. TAG/lambda_0.8)"
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -218,6 +304,8 @@ def main():
     suffix = trim_suffix(
         args.cwm_trim_threshold, args.cwm_trim_thresholds, args.cwm_trim_coords
     )
+    if args.output_tag:
+        suffix += f"_{args.output_tag}"
     # regions.npz is trim-independent and lives in the plain
     # {model_dir_name}_{head}/ cache dir; hits themselves live in that dir's
     # trim-suffixed subdirectory (see call_hits_bpnet.py).
@@ -303,6 +391,8 @@ def main():
                 str(report_dir),
                 "-t",
                 str(args.cwm_trim_threshold),
+                "-W",
+                str(args.modisco_region_width),
                 "-n",
             ],
             args.verbose,
@@ -314,6 +404,33 @@ def main():
         pl.col("cwm_similarity") <= args.cwm_similarity_threshold
     )
     drop_motifs = set(low_similarity["motif_name"].to_list())
+
+    exempt_clusters = [] if args.no_cwm_similarity_exempt else (
+        args.cwm_similarity_exempt_cluster or list(DEFAULT_EXEMPT_CLUSTERS)
+    )
+    exempt_motifs = set()
+    if exempt_clusters:
+        mapping_path = Path(
+            args.exempt_mapping_tsv
+            or EXEMPT_MAPPING_TEMPLATE.format(head=args.head)
+        )
+        if not compressed_io.exists(mapping_path):
+            print(
+                f"Error: cwm_similarity exemption needs {mapping_path}; build it with "
+                "src/bpnet/motifcompendium/build_encode_mapping.py, or pass "
+                "--no-cwm-similarity-exempt",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        exempt_motifs = exempt_local_motifs(mapping_path, args.experiment, exempt_clusters)
+        exempted = sorted(drop_motifs & exempt_motifs)
+        drop_motifs -= exempt_motifs
+        print(
+            f"cwm_similarity exemption: {len(exempt_motifs)} local motif(s) map to "
+            f"{exempt_clusters} ({mapping_path.name}); "
+            f"{len(exempted)} would otherwise be dropped: {exempted}"
+        )
+        low_similarity = low_similarity.filter(~pl.col("motif_name").is_in(exempt_motifs))
     motif_names = motif_report["motif_name"].to_list()
 
     plot_similarity_distribution(
