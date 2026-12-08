@@ -19,6 +19,7 @@ keeps its id, name, label and v30 (mixed) CWM. Per head this rewrites:
     strand) to the v30 CWM as in the export, so the reverse-complement
     constituents are flipped before averaging;
   - alignment_qc.tsv: the absorbed cluster's rows are dropped.
+Clusters in RELABEL also get a corrected jaspar_name (family label).
 
 The first run copies the untouched export to <dir>_unmerged/. Later runs start
 from that copy, so the script can be rerun safely.
@@ -42,6 +43,10 @@ from export_encode_figure_format import (  # noqa: E402
 )
 
 MERGES = {"ProCap_SPI::ATF-CREB_0": "ProCap_SPI_0"}  # absorbed -> kept
+# Corrected family labels (jaspar_name column): v30 calls the ETS-CRE composite
+# "SPI", but it lacks SPI1/PU.1's A-rich 5' flank and is a class I ETS site
+# followed by a CRE half-site.
+RELABEL = {"ProCap_SPI_0": "ETS:CRE"}
 
 
 def merge_head(src: Path, dst: Path, head: str) -> None:
@@ -96,6 +101,8 @@ def merge_head(src: Path, dst: Path, head: str) -> None:
               f"(was {int(k.n_experiments)} + {int(a.n_experiments)}); "
               f"rebuilt CWM vs v30 r = {corr:.3f}")
 
+    for name, label in RELABEL.items():
+        meta.loc[meta["v30_name"] == name, "jaspar_name"] = label
     meta.to_csv(dst / f"motifcompendium_{head}_cluster_metadata.tsv", sep="\t", index=False)
     p2c.to_csv(dst / f"motifcompendium_{head}_pattern_to_cluster.tsv", sep="\t", index=False)
     cls.to_csv(dst / f"motifcompendium_{head}_motif_class.tsv", sep="\t", index=False)

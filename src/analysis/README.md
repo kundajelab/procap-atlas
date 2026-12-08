@@ -146,8 +146,17 @@ deliberately left apart.
 cmyun's v30 directory has since been removed. v31 holds byte-identical CWMs
 for all 230 of our clusters, and v32 renames or changes about a third of
 them. The manuscript uses v30/v31 until later ENCODE releases.
-`hits_linked_encode_v30.tsv` uses the unmerged mapping, so its hits still
-carry both SPI names.
+The script also relabels the cluster's family name (`jaspar_name`) from v30's
+"SPI" to "ETS:CRE" (`RELABEL`). The same merge and relabel were applied to the
+mapping that `launch_link.py` reads
+(`motifcompendium/encode_v30_procap/motifcompendium_{head}_pattern_to_cluster.tsv`;
+originals in `unmerged_mapping/`). The 238 experiment x head
+`hits_linked_encode_v30.tsv` files that contain the cluster were relinked
+(132 count, 106 profile); their previous versions are
+`hits_linked_encode_v30.unmerged.tsv.gz`. Linking only renames hits, so hits
+from the absorbed patterns keep their own strand, which is opposite to
+`ProCap_SPI_0`'s orientation. Anything that pools hits by strand must
+re-orient them, as `metaplot_motif.py` does for seqlets.
 
 `src/bpnet/motifcompendium/export_v30_hf_bundle.py` stages this compendium
 in the layout of the HF `procap-atlas-motifs` `motifcompendium/` folder. It
