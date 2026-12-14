@@ -35,7 +35,7 @@ This repository is intended to be used together with:
 
 ## Dataset Details
 
-- **Curated by:** Adam Y. He, Claire Tian, Anshul Kundaje
+- **Curated by:** Adam Y. He, Claire Tian, Chang M. Yun, Anshul Kundaje
 - **Source project:** ENCODE PRO-cap atlas
 - **Assay:** PRO-cap
 - **Organism:** Homo sapiens
@@ -126,7 +126,7 @@ The compendium excludes uncapped-library experiments and experiments below a min
 ## Bias, Risks, and Limitations
 
 - CWMs are model-derived attribution summaries, not direct measurements of TF binding affinity. They reflect what the model learned and are subject to model limitations and training data biases.
-- ENCODE biosample coverage is uneven across cell types, tissues, and conditions. Motif recovery depends on sequencing depth, peak set size, and negative training set composition (see Supplementary Note 1 in the [companion paper](https://www.biorxiv.org/content/10.64898/2026.10.29.762743v1) for an example with GATA motifs).
+- ENCODE biosample coverage is uneven across cell types, tissues, and conditions. Motif recovery depends on sequencing depth, peak set size, and negative training set composition (see Supplementary Note 1 in the [companion paper](https://www.biorxiv.org/content/10.64898/2026.10.29.762743v2) for an example with GATA motifs).
 - Compendium cluster identities (`cluster_final` IDs) are specific to the clustering run and its parameters. Different clustering thresholds, experiment subsets, or MotifCompendium versions produce different cluster IDs. The `pattern_to_cluster.tsv` mapping is the authoritative link between per-experiment motifs and atlas clusters.
 - The `.modisco.tar` report archives can be large. Extract individual archives as needed rather than unpacking all at once.
 
@@ -179,16 +179,16 @@ See `src/bpnet/README.md` in the companion repository for full hit calling, comp
 
 If you use these motif results, please cite the PRO-cap atlas preprint:
 
-> He, A. Y., Tian, C. & Kundaje, A. A comprehensive map of the sequence basis of transcription initiation in humans. *bioRxiv* (2026). [doi:10.64898/2026.10.29.762743](https://www.biorxiv.org/content/10.64898/2026.10.29.762743v1)
+> He, A. Y., Tian, C., Yun, C. M. & Kundaje, A. A comprehensive map of the sequence basis of transcription initiation in humans. *bioRxiv* (2026). [doi:10.64898/2026.10.29.762743](https://www.biorxiv.org/content/10.64898/2026.10.29.762743v2)
 
 ```bibtex
 @article{he2026procapatlas,
   title   = {A comprehensive map of the sequence basis of transcription initiation in humans},
-  author  = {He, Adam Y. and Tian, Claire and Kundaje, Anshul},
+  author  = {He, Adam Y. and Tian, Claire and Yun, Chang M. and Kundaje, Anshul},
   journal = {bioRxiv},
   year    = {2026},
   doi     = {10.64898/2026.10.29.762743},
-  url     = {https://www.biorxiv.org/content/10.64898/2026.10.29.762743v1}
+  url     = {https://www.biorxiv.org/content/10.64898/2026.10.29.762743v2}
 }
 ```
 
