@@ -158,11 +158,32 @@ from the absorbed patterns keep their own strand, which is opposite to
 `ProCap_SPI_0`'s orientation. Anything that pools hits by strand must
 re-orient them, as `metaplot_motif.py` does for seqlets.
 
-`src/bpnet/motifcompendium/export_v30_hf_bundle.py` stages this compendium
-in the layout of the HF `procap-atlas-motifs` `motifcompendium/` folder. It
-writes `motifcompendium/encode_v30_procap/hf_bundle/`, adding to the export
-MEME files (signed CWMs, as in the earlier build), trimmed fwd/rev SVG logos,
-logo paths and an HTML summary. It uploads nothing.
+`src/bpnet/motifcompendium/stage_hf_motifs.sh` stages the HF
+`procap-atlas-motifs` upload under `hf_staging/procap-atlas-motifs/`
+(gitignored) and uploads nothing. It submits three Slurm jobs:
+
+- `export_v30_hf_bundle.py` writes `motifcompendium/encode_v30/`. On top of
+  the export it adds:
+  - `display_name`, the manuscript name: the Figure 2 caption, else the
+    core-promoter element, else v30's label;
+  - `core_element`;
+  - MEME files (signed CWMs);
+  - trimmed logos in a `.tar.gz`, plus a self-contained HTML summary;
+  - `PROVENANCE.md`, which contains no machine paths.
+- `src/bpnet/hitcall/export_hf_hits.py` (8 shards, then `--pack`) writes
+  `hits/`:
+  - one labelled hits table per run for the 219 capped experiments, with a
+    `reportable` flag (linked to a cluster, and core-promoter hits at broad
+    tier or better) and a `positive_pattern` flag;
+  - `hit_counts.tsv`;
+  - per-head archives of run metadata (with repository-relative paths) and
+    Fi-NeMo reports.
+- `validate_hf_staging.py` checks cluster coverage across the tables, h5
+  files, MEME files and logos. It also checks that every mapped pattern
+  exists in `modisco/bpnet`, that each head-specific CWM agrees with its v30
+  CWM, the hit file and row counts, and that no paths leak.
+
+The dataset card is `hf/procap-atlas-motifs.md`.
 
 The Figure 2 / S3 / supplementary notes Fig 1 rebuild (merge, rarefaction,
 concentration and plots; about 10 min, CPU) is
