@@ -31,7 +31,7 @@ Each model takes a 2,114 bp one-hot-encoded DNA sequence window as input and pre
 
 ## Model Details
 
-- **Developed by:** Adam Y. He, Claire Tian, Anshul Kundaje
+- **Developed by:** Adam Y. He, Claire Tian, Chang M. Yun, Anshul Kundaje
 - **Model type:** BPNet
 - **Library:** `bpnet-lite`
 - **Assay:** PRO-cap
@@ -126,16 +126,16 @@ See the repository README and `src/bpnet/README.md` for the additional details.
 
 If you use these models, please cite the PRO-cap atlas preprint:
 
-> He, A. Y., Tian, C. & Kundaje, A. A comprehensive map of the sequence basis of transcription initiation in humans. *bioRxiv* (2026). [doi:10.64898/2026.10.29.762743](https://www.biorxiv.org/content/10.64898/2026.10.29.762743v1)
+> He, A. Y., Tian, C., Yun, C. M. & Kundaje, A. A comprehensive map of the sequence basis of transcription initiation in humans. *bioRxiv* (2026). [doi:10.64898/2026.10.29.762743](https://www.biorxiv.org/content/10.64898/2026.10.29.762743v2)
 
 ```bibtex
 @article{he2026procapatlas,
   title   = {A comprehensive map of the sequence basis of transcription initiation in humans},
-  author  = {He, Adam Y. and Tian, Claire and Kundaje, Anshul},
+  author  = {He, Adam Y. and Tian, Claire and Yun, Chang M. and Kundaje, Anshul},
   journal = {bioRxiv},
   year    = {2026},
   doi     = {10.64898/2026.10.29.762743},
-  url     = {https://www.biorxiv.org/content/10.64898/2026.10.29.762743v1}
+  url     = {https://www.biorxiv.org/content/10.64898/2026.10.29.762743v2}
 }
 ```
 

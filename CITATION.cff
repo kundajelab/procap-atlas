@@ -16,6 +16,8 @@ preferred-citation:
       given-names: Adam Y.
     - family-names: Tian
       given-names: Claire
+    - family-names: Yun
+      given-names: Chang M.
     - family-names: Kundaje
       given-names: Anshul
       affiliation: Stanford University
@@ -23,4 +25,4 @@ preferred-citation:
   year: 2026
   month: 10
   doi: "10.64898/2026.10.29.762743"
-  url: "https://www.biorxiv.org/content/10.64898/2026.10.29.762743v1"
+  url: "https://www.biorxiv.org/content/10.64898/2026.10.29.762743v2"
