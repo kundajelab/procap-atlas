@@ -76,16 +76,15 @@ modisco/
 └── {experiment}_{head}.modisco.tar        # HTML motif report archive
 
 motifcompendium/encode_v30/
-├── PROVENANCE.md                                       # How the compendium was built
-├── motifcompendium_{head}_cluster_metadata.tsv         # Per-cluster stats, labels, display_name, core_element
-├── motifcompendium_{head}_cluster_averages.h5          # Head-specific cluster CWMs (modisco-lite h5 layout)
-├── motifcompendium_{head}_cluster_averages_mixed.h5    # v30 cluster CWMs, pooled over both heads
-├── motifcompendium_{head}_cluster_averages{,_mixed}.meme  # The same CWMs as MEME-format text (signed values)
-├── motifcompendium_{head}_pattern_to_cluster.tsv       # Per-experiment motif → cluster mapping
-├── motifcompendium_{head}_motif_class.tsv              # TF-matched vs unmatched (core promoter / repeat)
-├── motifcompendium_{head}_cluster_summary.html         # All clusters with inline logos (self-contained)
-├── motifcompendium_{head}_cluster_logo_paths.tsv       # Cluster → logo path inside the logo archive
-└── motifcompendium_{head}_cluster_logos.tar.gz         # fwd/ and rev/ SVG logos
+├── PROVENANCE.md                              # How the compendium was built
+├── motifcompendium_cluster_metadata.tsv       # One row per cluster: labels, display_name, heads, support
+├── motifcompendium_cluster_averages.h5        # v30 cluster CWMs, pooled over both heads (modisco-lite h5 layout)
+├── motifcompendium_cluster_averages.meme      # The same CWMs as MEME-format text (signed values)
+├── motifcompendium_pattern_to_cluster.tsv     # Per-experiment, per-head motif → cluster mapping
+├── motifcompendium_cluster_summary.html       # All clusters with inline logos (self-contained)
+├── motifcompendium_cluster_logos.tar.gz       # fwd/ and rev/ SVG logos
+└── by_head/
+    └── motifcompendium_{head}_cluster_averages.{h5,meme}  # Each head's own CWM for its clusters
 
 hits/
 ├── {experiment}_{head}.hits.tsv.gz        # Fi-NeMo motif instances, labelled (438 files)
@@ -109,20 +108,22 @@ The `.modisco.tar` archives contain the corresponding HTML motif reports with in
 
 ### Atlas-Wide Motif Compendium
 
-The compendium is the PRO-cap subset of the ENCODE MotifCompendium v30, built with [MotifCompendium](https://github.com/kundajelab/MotifCompendium) from this atlas's TF-MoDISco results for 219 experiments: the 224 minus 4 uncapped libraries and ENCSR973QQI. It has 149 count-head and 160 profile-head clusters. A cluster has one ID and one v30 CWM in both heads. `PROVENANCE.md` describes the build.
+The compendium is the PRO-cap subset of the ENCODE MotifCompendium v30, built with [MotifCompendium](https://github.com/kundajelab/MotifCompendium) from this atlas's TF-MoDISco results for 219 experiments: the 224 minus 4 uncapped libraries and ENCSR973QQI. It has 229 clusters. v30 clusters motifs from both BPNet heads together, so each cluster has one ID and one CWM: 80 clusters contain motifs from both heads, 69 only count-head motifs and 80 only profile-head motifs. `PROVENANCE.md` describes the build.
 
 - **`cluster_metadata.tsv`**: one row per cluster.
   - `cluster_final`, `v30_name` and `MCID`: identifiers.
   - `display_name`: the name used in the manuscript (the `jaspar_name`, or the `v30_name` for unmatched clusters, when the manuscript gives none).
   - `core_element`: TATA, TA-Inr or CA-Inr for the four core-promoter clusters whose hits are tiered.
   - `jaspar_name`, `jaspar_score` and `label_confidence`: v30's family label.
-  - `n_motifs`, `total_seqlets`, `n_experiments` and `experiments`: how the cluster is supported.
-  - `posneg`, `class` and the logo paths.
+  - `heads`: the BPNet heads (`count`, `profile`) whose motifs make up the cluster.
+  - `n_motifs`, `total_seqlets`, `n_experiments` and `experiments`: how the cluster is supported, over both heads; `*_count` and `*_profile` columns give the same counts per head.
+  - `posneg`, `class` (TF-matched or unmatched: core promoter / repeat) and the logo paths inside `cluster_logos.tar.gz`.
 
   v30 labels the Initiator clusters by their closest JASPAR motif (NACC2, PRDM14, SRY). Use `display_name`, which names them as the core promoter elements they are.
-- **`cluster_averages.h5`**: head-specific CWMs. Each is the seqlet-weighted mean of the cluster's motifs in that head, aligned to the v30 CWM. **`cluster_averages_mixed.h5`** holds v30's own CWMs, pooled over both heads. Both use the modisco-lite layout (`{pos,neg}_patterns/{cluster_final}/contrib_scores`).
+- **`cluster_averages.h5`**: v30's CWMs, pooled over both heads, in the modisco-lite layout (`{pos,neg}_patterns/{cluster_final}/contrib_scores`).
+- **`by_head/`**: for each head, the CWM of each cluster that has motifs from that head: the seqlet-weighted mean of those motifs, aligned to the v30 CWM (correlation ≥ 0.93 with it). Most users need only the pooled CWMs.
 - **`.meme`**: the same matrices as MEME-format text. The values are signed CWM contributions, not probabilities. Use these files to load CWMs, not for MEME Suite scanning.
-- **`pattern_to_cluster.tsv`**: maps each `(experiment, local_motif_name)` to its cluster (`compendium_motif_name` = `v30_name`, `compendium_MCID`, labels). It is the authoritative link between `modisco/` motifs and clusters.
+- **`pattern_to_cluster.tsv`**: maps each `(experiment, head, local_motif_name)` to its cluster (`compendium_motif_name`, the `{posneg}_patterns.{cluster_final}` key, and `v30_name`). It is the authoritative link between `modisco/{experiment}_{head}.modisco.h5` motifs and clusters.
 - **Logos**: trimmed v30 CWMs, in forward and reverse-complement orientation. They are inlined in `cluster_summary.html` and archived as SVGs in `cluster_logos.tar.gz`.
 
 One change from v30: an orientation-split pair, `ProCap_SPI::ATF-CREB_0` and `ProCap_SPI_0`, is merged into `ProCap_SPI_0`. This is the ETS–CRE composite CCGGAAGTGACGT, with CWM cosine 0.99 after reverse-complementing, labelled ETS:CRE.
@@ -216,11 +217,11 @@ import h5py
 import pandas as pd
 
 d = "motifcompendium/encode_v30"
-metadata = pd.read_csv(f"{d}/motifcompendium_profile_cluster_metadata.tsv", sep="\t")
-mapping = pd.read_csv(f"{d}/motifcompendium_profile_pattern_to_cluster.tsv", sep="\t")
-print(metadata[["cluster_final", "display_name", "v30_name", "n_experiments"]].head(10))
+metadata = pd.read_csv(f"{d}/motifcompendium_cluster_metadata.tsv", sep="\t")
+mapping = pd.read_csv(f"{d}/motifcompendium_pattern_to_cluster.tsv", sep="\t")
+print(metadata[["cluster_final", "display_name", "v30_name", "heads", "n_experiments"]].head(10))
 
-with h5py.File(f"{d}/motifcompendium_profile_cluster_averages.h5", "r") as f:
+with h5py.File(f"{d}/motifcompendium_cluster_averages.h5", "r") as f:
     r = metadata.iloc[0]
     cwm = f[f"{r.posneg}_patterns"][str(r.cluster_final)]["contrib_scores"][:]  # (length, 4), ACGT
 ```

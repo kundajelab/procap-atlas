@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Check the HF staging tree before upload: hf_staging/procap-atlas-motifs/.
 
-motifcompendium/encode_v30 (export_v30_hf_bundle.py), per head:
-  - metadata, motif_class and both CWM h5 files cover the same clusters;
-  - each MEME file parses to one motif per cluster;
-  - the logo archive holds every path in cluster_logo_paths.tsv;
-  - every (experiment, local motif) in pattern_to_cluster exists in
+motifcompendium/encode_v30 (export_v30_hf_bundle.py):
+  - metadata, the v30 CWM h5/MEME and the logo archive cover the same clusters;
+  - per head, pattern_to_cluster and by_head/ CWMs cover the clusters listing that head;
+  - every (experiment, head, local motif) in pattern_to_cluster exists in
     modisco/bpnet/{exp}_{head}.modisco.h5, the files on HF under modisco/;
-  - each head-specific CWM correlates with its v30 (mixed) CWM (best shift/strand);
+  - each head-specific CWM correlates with its v30 CWM (best shift/strand);
   - display_name is set for every cluster.
 hits (export_hf_hits.py):
   - one hits file per run in hit_counts.tsv; each has reportable/positive_pattern
@@ -51,37 +50,42 @@ def h5_keys(path):
 
 
 def compendium(root):
-    for head in ("count", "profile"):
-        pre = root / f"motifcompendium_{head}"
-        meta = pd.read_csv(f"{pre}_cluster_metadata.tsv", sep="\t")
-        cls = pd.read_csv(f"{pre}_motif_class.tsv", sep="\t")
-        keys = {(f"{r.posneg}_patterns", int(r.cluster_final)) for r in meta.itertuples()}
-        check(set(cls.cluster_final) == set(meta.cluster_final), f"{head}: motif_class covers the {len(meta)} clusters")
-        spec, mixed = h5_keys(f"{pre}_cluster_averages.h5"), h5_keys(f"{pre}_cluster_averages_mixed.h5")
-        check(set(spec) == keys and set(mixed) == keys, f"{head}: both h5 files hold exactly the metadata clusters")
-        for suffix in ("", "_mixed"):
-            text = Path(f"{pre}_cluster_averages{suffix}.meme").read_text()
-            n = len(re.findall(r"^MOTIF ", text, re.M))
-            check(n == len(meta), f"{head}: MEME{suffix} has {n} motifs")
-        with tarfile.open(f"{pre}_cluster_logos.tar.gz") as tar:
-            names = set(tar.getnames())
-        paths = pd.read_csv(f"{pre}_cluster_logo_paths.tsv", sep="\t")
-        want = set(paths.logo_fwd_svg) | set(paths.logo_rev_svg)
-        check(want <= names and len(want) == 2 * len(meta), f"{head}: logo archive holds all {len(want)} logos")
-        check(meta.display_name.notna().all(), f"{head}: display_name set for every cluster")
+    pre = root / "motifcompendium"
+    meta = pd.read_csv(f"{pre}_cluster_metadata.tsv", sep="\t")
+    keys = {(f"{r.posneg}_patterns", int(r.cluster_final)) for r in meta.itertuples()}
+    check(meta.cluster_final.is_unique and meta.v30_name.is_unique, f"metadata: {len(meta)} unique clusters")
+    pooled = h5_keys(f"{pre}_cluster_averages.h5")
+    check(set(pooled) == keys, "cluster_averages.h5 holds exactly the metadata clusters")
+    n = len(re.findall(r"^MOTIF ", Path(f"{pre}_cluster_averages.meme").read_text(), re.M))
+    check(n == len(meta), f"cluster_averages.meme has {n} motifs")
+    with tarfile.open(f"{pre}_cluster_logos.tar.gz") as tar:
+        names = set(tar.getnames())
+    want = set(meta.logo_fwd_svg) | set(meta.logo_rev_svg)
+    check(want <= names and len(want) == 2 * len(meta), f"logo archive holds all {len(want)} logos")
+    check(meta.display_name.notna().all(), "display_name set for every cluster")
+    check((meta.n_motifs == meta.n_motifs_count + meta.n_motifs_profile).all(), "n_motifs = count + profile")
 
-        p2c = pd.read_csv(f"{pre}_pattern_to_cluster.tsv", sep="\t")
+    p2c = pd.read_csv(f"{pre}_pattern_to_cluster.tsv", sep="\t")
+    check(set(p2c.v30_name) == set(meta.v30_name), "pattern_to_cluster covers every cluster")
+    for head in ("count", "profile"):
+        has = meta[meta.heads.str.contains(head)]
+        hk = {(f"{r.posneg}_patterns", int(r.cluster_final)) for r in has.itertuples()}
+        g = p2c[p2c["head"] == head]
+        check(set(g.v30_name) == set(has.v30_name), f"{head}: pattern_to_cluster matches the {len(has)} clusters with heads~{head}")
+        spec = h5_keys(root / "by_head" / f"motifcompendium_{head}_cluster_averages.h5")
+        check(set(spec) == hk, f"{head}: by_head h5 holds exactly those clusters")
+        n = len(re.findall(r"^MOTIF ", (root / "by_head" / f"motifcompendium_{head}_cluster_averages.meme").read_text(), re.M))
+        check(n == len(has), f"{head}: by_head MEME has {n} motifs")
         missing = 0
-        for exp, g in p2c.groupby("experiment"):
+        for exp, gg in g.groupby("experiment"):
             h5 = MODISCO / f"{exp}_{head}.modisco.h5"
             if not h5.exists():
-                missing += len(g)
+                missing += len(gg)
                 continue
             with h5py.File(h5, "r") as f:
-                missing += sum(1 for m in g.local_motif_name if m.replace(".", "/") not in f)
-        check(missing == 0, f"{head}: all {len(p2c)} mapped patterns ({p2c.experiment.nunique()} experiments) exist in modisco h5s ({missing} missing)")
-
-        corrs = {k: best_alignment(mixed[k].astype(float), spec[k].astype(float))[1] for k in keys}
+                missing += sum(1 for m in gg.local_motif_name if m.replace(".", "/") not in f)
+        check(missing == 0, f"{head}: all {len(g)} mapped patterns ({g.experiment.nunique()} experiments) exist in modisco h5s ({missing} missing)")
+        corrs = {k: best_alignment(pooled[k].astype(float), spec[k].astype(float))[1] for k in hk}
         low = {k: c for k, c in corrs.items() if c < 0.8}
         check(not low, f"{head}: head-specific vs v30 CWM r min {min(corrs.values()):.2f}, median "
                        f"{np.median(list(corrs.values())):.2f}; {len(low)} below 0.8: {sorted(low)[:5]}")
@@ -123,8 +127,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, default=STAGING)
     ap.add_argument("--skip-hits", action="store_true")
+    ap.add_argument("--skip-compendium", action="store_true")
     args = ap.parse_args()
-    compendium(args.root / "motifcompendium" / "encode_v30")
+    if not args.skip_compendium:
+        compendium(args.root / "motifcompendium" / "encode_v30")
     if not args.skip_hits:
         hits(args.root / "hits")
     leaks(args.root)

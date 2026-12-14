@@ -162,8 +162,11 @@ re-orient them, as `metaplot_motif.py` does for seqlets.
 `procap-atlas-motifs` upload under `hf_staging/procap-atlas-motifs/`
 (gitignored) and uploads nothing. It submits three Slurm jobs:
 
-- `export_v30_hf_bundle.py` writes `motifcompendium/encode_v30/`. On top of
-  the export it adds:
+- `export_v30_hf_bundle.py` writes `motifcompendium/encode_v30/` as one
+  bundle for all 229 v30 clusters: it unions the per-head figure-format
+  tables (one metadata row per cluster with a `heads` column and per-head
+  counts; one `pattern_to_cluster.tsv` with a `head` column; the pooled v30
+  CWMs), and puts each head's own CWMs under `by_head/`. It also adds:
   - `display_name`, the manuscript name: the Figure 2 caption, else the
     core-promoter element, else v30's label;
   - `core_element`;
@@ -179,7 +182,7 @@ re-orient them, as `metaplot_motif.py` does for seqlets.
   - per-head archives of run metadata (with repository-relative paths) and
     Fi-NeMo reports.
 - `validate_hf_staging.py` checks cluster coverage across the tables, h5
-  files, MEME files and logos. It also checks that every mapped pattern
+  files, MEME files and logos, overall and per head. It also checks that every mapped pattern
   exists in `modisco/bpnet`, that each head-specific CWM agrees with its v30
   CWM, the hit file and row counts, and that no paths leak.
 
