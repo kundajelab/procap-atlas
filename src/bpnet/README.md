@@ -1073,7 +1073,7 @@ This is the hazard `cleanup_hitcalls.py` originally called out: it compressed
 only `hits.bed` because nothing read that back by exact filename, "so
 gzipping it can't break any downstream script's file resolution the way
 gzipping `hits_unique.tsv` would." `resolve()` is what removes that
-constraint.
+constraint, and `cleanup_hitcalls.py` now gzips `hits_unique.tsv` too.
 
 Two notes:
 
@@ -1129,7 +1129,14 @@ directory has `hits.tsv` or `hits_unique.tsv` (plain or `.gz`), and takes
 `hitcalls/bpnet_finemo0.41/` on 2026-11-25 before rerunning with the pinned
 next-version; `MOVED_FROM_hitcalls_bpnet.tsv` there lists every move. The
 `peaks.narrowPeak`/`regions.npz` caches stayed in place. All 0.41 runs used
-lambda 0.7 except ENCSR220XSM profile (0.8).
+lambda 0.7 except ENCSR220XSM profile (0.8). These are the hits behind the v1
+preprint's Methods; v2 uses `hitcalls/bpnet/`. On 2026-12-14 the 0.41 tree
+(1.6M files) was packed into one verified `{exp}_{head}.tar.gz` per
+experiment/head (`ARCHIVE_MANIFEST.tsv` there: entry counts and sha256), and
+the loose copies were removed. `tata_qc_atlas.py`'s default `--hits-root` and
+the `*_finemo0.41` rows of `configs/summit_positioning_specs.tsv` read that
+tree, so extract the experiments they need first, e.g.
+`tar -xzf hitcalls/bpnet_finemo0.41/ENCSR220XSM_profile.tar.gz -C hitcalls/bpnet_finemo0.41`.
 
 Outputs:
 
@@ -1906,13 +1913,25 @@ behind. `cleanup_hitcalls.py` finds and removes them, in increasing order of
 judgment: always-safe deletes (`hits.tsv`, whose deduplicated
 `hits_unique.tsv` is what every downstream script actually reads; abandoned
 `hits_flank_filtered.tsv`/`hits_seqlet_filtered.tsv` stages; orphaned
-`regions.tmp.npz`), gzip-in-place (`hits.bed`), and opt-in removal of
-call-hits output superseded by a sibling trim-suffixed directory:
+`regions.tmp.npz`), compress-in-place (`hits.bed` with bgzip,
+`hits_unique.tsv` with gzip; each checked by decompressed sha256 before the
+original goes), opt-in removal of call-hits output superseded by a sibling
+trim-suffixed directory, and opt-in report archiving (`--archive-reports`).
+The last packs every `report/` and `comparison/` directory, which hold
+nearly all of the tree's inodes (a few thousand report images per
+experiment/head), into `report.tar.gz` / `comparison.tar.gz` beside it.
+Nothing is removed until the archive's entry count matches the directory and
+`tar --diff` is clean. `report/motif_report.tsv`, `motif_occurrences.tsv`
+and `seqlets.tsv` stay loose because scripts read them by path; extract the
+rest with `tar -xzf report.tar.gz`. `--shard I/N` splits the work for a Slurm
+array (`cleanup_hitcalls.sbatch` runs 16 shards).
 
 ```bash
 python src/bpnet/hitcall/cleanup_hitcalls.py                              # dry-run report (default)
 python src/bpnet/hitcall/cleanup_hitcalls.py --execute
+python src/bpnet/hitcall/cleanup_hitcalls.py --execute --archive-reports --shard 0/16
 python src/bpnet/hitcall/cleanup_hitcalls.py --execute --include-abandoned-trim-dirs
+sbatch src/bpnet/hitcall/cleanup_hitcalls.sbatch                          # all of the above but category 3, 16 shards
 ```
 
 It reports without touching anything unless `--execute` is passed, and skips
