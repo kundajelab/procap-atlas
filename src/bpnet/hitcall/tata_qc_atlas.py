@@ -17,6 +17,8 @@ and its QC outcome:
 With --hits-root hitcalls/bpnet_finemo0.41 (the default) this describes the
 Fi-NeMo 0.41 run, before the TATA exemption; on hitcalls/bpnet it describes
 the current run, where ProCap_TBP_0 motifs are exempt from the cutoff.
+The 0.41 tree is archived as one {exp}_{head}.tar.gz per experiment/head
+(2026-12-14); extract them in place before using the default root.
 
 Outputs (figures/bpnet/hitcall_diagnostics/tata_qc/):
   tata_qc_{root}_motifs.tsv       one row per TATA motif
